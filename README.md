@@ -1,14 +1,14 @@
-# CyberClip Studio — v0.1.0 (prototipo)
+# CyberClip Studio — prototipo en validación USB
 Una suite para personalizar un broche digital sin servidor externo. Destinada a la **LILYGO T-PicoC3 RP2040 + ESP32-C3**, con TFT ST7789 de 135 × 240 píxeles; no es la T-Display-S3. La etiqueta comercial «Type Y» no identifica de manera inequívoca la revisión: verifica la serigrafía y el conector de tu unidad antes de flashear o conectar una batería.
 
 ## Qué incluye
-- Editor web responsive: 9 animaciones procedurales, texto editable de hasta 40 caracteres ASCII, colores, tamaño, velocidad, brillo, orientación y movimiento.
-- Gothic Pop (tema Monster High por personalización del texto y calavera original de formas geométricas; sin logos ni imágenes oficiales), corazones, estrellas, Matrix, glitch, mariposas, ondas, pixel party, solo texto.
+- Editor web responsive: 14 animaciones procedurales, texto editable de hasta 40 caracteres ASCII, colores, tamaño, velocidad, brillo, orientación y movimiento.
+- Gothic Pop (tema Monster High por personalización del texto y calavera original de formas geométricas; sin logos ni imágenes oficiales), corazones, estrellas, Matrix, glitch, mariposas, ondas, pixel party, solo texto, glitch rosa, murciélagos, luna, sakura y juego retro.
 - Vista previa en Canvas (aproximada, no envío de video); exportación/importación JSON.
 - Firmware RP2040 para dibujar localmente y controlar pantalla, encendido de retroiluminación y botones.
 - Firmware C3: Wi-Fi AP protegido WPA, servidor HTTP local, API con token, persistencia NVS, UART con confirmación.
 - Misma página en GitHub Pages y dentro de la placa (sin CDN, sin cuentas).
-- Botón GP6: encender/apagar retroiluminación. GP7: reiniciar fase de la animación. Apagar la pantalla **no apaga eléctricamente toda la placa**.
+- Botón GP6: encender/apagar retroiluminación. GP7 reinicia la animación al soltarlo. Mantenerlo 800 ms cambia de escena temporalmente hasta la siguiente sincronización. Apagar la pantalla **no apaga eléctricamente toda la placa**.
 
 ## Arquitectura
 ```
@@ -18,7 +18,7 @@ Teléfono ── Wi-Fi local (AP, 2.4 GHz) ── ESP32-C3
                                RP2040 ─── SPI ─── ST7789
 ```
 
-Un USB-C reversible permite programar los dos microcontroladores dependiendo de la orientación del cable. No se necesitan cables UART externos: el enlace es interno. Datos de referencia del fabricante: RP2040 SPI MOSI GP3, SCK GP2, CS GP5, DC GP1, RST GP0, BL GP4, PWR_ON GP22; botones GP6/GP7; UART RP2040 TX8/RX9 y C3 TX7/RX6. El enlace inicial no utiliza RTS/CTS; si aparecen pérdidas, probar control de flujo GP10/11 y GPIO4/5 únicamente después de verificar el esquemático de la revisión y la configuración de ambos cores.
+Un USB-C reversible permite programar los dos microcontroladores dependiendo de la orientación del cable. No se necesitan cables UART externos: el enlace es interno. Asignación provisional del proyecto (ver [bitácora](VALIDACION.md)) — RP2040 SPI MOSI GP3, SCK GP2, CS GP5, DC GP1, RST GP0, BL GP4, PWR_ON GP22; botones GP6/GP7; UART RP2040 TX8/RX9 y C3 TX7/RX6. El enlace inicial no utiliza RTS/CTS; si aparecen pérdidas, probar control de flujo GP10/11 y GPIO4/5 únicamente después de verificar el esquemático de la revisión y la configuración de ambos cores.
 
 **Fuentes:**
 - https://github.com/Xinyuan-LilyGO/T-PicoC3
@@ -52,7 +52,7 @@ No se usa el core Arduino Mbed RP2040, porque el código emplea métodos del cor
 
 Genera las cabeceras desde la raíz cada vez que cambie el HTML o el contrato:
 ```powershell
-py .\scripts\sync.py
+node scripts/sync.cjs
 ```
 
 ### RP2040 primero
@@ -70,16 +70,7 @@ py .\scripts\sync.py
 6. Elige una animación, modifica texto y pulsa Guardar en el broche. Comprueba la pantalla y reinicia sin borrar NVS para verificar persistencia.
 
 ## 4. GitHub Pages
-El editor es estático. Crea un repositorio **CyberClip-Studio**, y desde la carpeta:
-```powershell
-git init
-git add .
-git commit -m "Initial CyberClip Studio prototype"
-git branch -M main
-git remote add origin https://github.com/TU_USUARIO/CyberClip-Studio.git
-git push -u origin main
-```
-En Settings → Pages elige Deploy from a branch → main → /docs. No incluyas contraseñas ni credenciales de red. El sitio de Pages sirve para editar y exportar/importar archivos; el control real se efectúa en el panel local del ESP32. No intentes solicitudes directas desde HTTPS público hacia HTTP privado: los navegadores restringen estas conexiones (mixed content/local network access). La página local funciona sin internet; el C3 no necesita iniciar sesión en GitHub.
+El editor es estático. Solo con autorización explícita para crear y publicar el repositorio y previa revisión del historial. En Settings → Pages elige Deploy from a branch → main → /docs. No incluyas contraseñas ni credenciales de red. El sitio de Pages sirve para editar y exportar/importar archivos; el control real se efectúa en el panel local del ESP32. No intentes solicitudes directas desde HTTPS público hacia HTTP privado: los navegadores restringen estas conexiones (mixed content/local network access). La página local funciona sin internet; el C3 no necesita iniciar sesión en GitHub.
 
 Flujo de uso del regalo:
 1. Enciende el dispositivo.
@@ -89,7 +80,7 @@ Flujo de uso del regalo:
 5. Guarda. La pantalla se actualiza y el C3 conserva la configuración.
 
 ## 5. API y datos
-- GET /api/status: estado de pantalla comprobado por ACK/heartbeat, configuración, token efímero.
+- GET /api/status: estado del enlace con el RP2040 por ACK/heartbeat, configuración, token efímero.
 - POST /api/config: JSON versión 1 + X-Clip-Token, mismo origen. Devuelve confirmación solo tras ACK y persistencia; 503 si no responde la pantalla.
 - Prefs NVS: contraseña de AP y configuración persistentes; recupera valores al reinicio.
 - UART: JSON delimitado por salto de línea con ID y ACK, máximo 768 bytes. Heartbeat cada tres segundos, prueba de ausencia a ocho segundos.
@@ -102,22 +93,10 @@ Ejemplo:
 Acentos se transliteran y emojis se sustituyen por '?'; el firmware inicial usa la fuente ASCII de Adafruit. Los caracteres especiales, fuentes personalizadas, GIF, carga de imágenes, escenas en playlist, lectura real de batería y apagado de energía quedan para una siguiente iteración. No se promete duración de batería hasta medir el consumo.
 
 ## 6. Pruebas y estado
-- Editor: se ejecutó una simulación con DOM sustituido, Canvas real y API simulada: 9 escenas, interacción, importación/exportación, validación y casos de error.
-- Incluida prueba Playwright, **no ejecutada correctamente aquí** (el binario de Chromium no está disponible; el wrapper instalado falla). Ejecutarla con navegador instalado.
-- No hay Arduino CLI/PlatformIO instalado en este entorno. **Los dos sketches son prototipo no compilado ni flasheado**. No presentar resultados de hardware sin compilación y prueba real.
-- GitHub no está configurado ni publicado; usa tu cuenta y autoriza la publicación cuando se confirme.
-- No se verificaron las características de la unidad «Type Y» concreta, ni consumo/temperatura ni compatibilidad de batería.
 
-Pruebas:
-```powershell
-# Node y dependencia para simular
-npm install --no-save @napi-rs/canvas
-node tests/test_editor_sim.cjs
-# Integración browser (requiere Python y Playwright)
-py -m pip install playwright
-py -m playwright install chromium
-py tests/test_editor.py
-```
-También puede usarse CHROMIUM_PATH para señalar el ejecutable local. Las capturas del test deben quedar fuera de la entrega.
+Consulta [VALIDACION.md](VALIDACION.md) antes de cargar firmware. Ambos sketches siguen sin compilar. La prueba del navegador usa una API simulada.
 
-Para avanzar con Codex, consulta MANDATO_CODEX.md.
+- Ejecuta `node tests/browser.cjs` con Chrome instalado. CHROMIUM_PATH permite elegir el ejecutable.
+- Pruebas complementarias con dependencias opcionales disponibles localmente mediante `node tests/test_editor_sim.cjs` y `py tests/test_editor.py`.
+- Cada perfil admite border, bold y eco opcionales (0 o 1). Ahorro limita el brillo solicitado al 20 % y espacia los cuadros a 150 ms como mínimo. Falta medir el consumo.
+- La lista de hasta 12 diseños vive en el almacenamiento del navegador por origen. La exportación JSON contiene solo el diseño actual. El taller permite pintar y guardar PNG de 240 × 135 e importar PNG o el primer cuadro GIF (512 KiB, dimensiones máximas 480 × 270). No envía imágenes ni listas a la placa.

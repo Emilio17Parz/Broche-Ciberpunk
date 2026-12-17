@@ -1,0 +1,16 @@
+name: Editor
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - run: node scripts/sync.cjs && git diff --exit-code
+      - run: node tests/browser.cjs
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome

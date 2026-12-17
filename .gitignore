@@ -11,3 +11,10 @@ ArduinoCache/
 *.bin
 *.uf2
 *.elf
+
+*.bundle
+*.pem
+*.key
+secrets.h
+*.dump
+*.hex
