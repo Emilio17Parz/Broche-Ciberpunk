@@ -47,7 +47,7 @@ Añade ambos índices de placas en Preferencias → URLs adicionales:
 - https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
 - https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
 
-Instala Raspberry Pi Pico/RP2040 por Earle F. Philhower y esp32 por Espressif Systems. Instala desde el gestor: ArduinoJson 7.x, Adafruit GFX Library, Adafruit ST7735 and ST7789 Library (y dependencias sugeridas).
+Instala Raspberry Pi Pico/RP2040 por Earle F. Philhower y esp32 por Espressif Systems. Para el Pico instala desde el gestor ArduinoJson 7.x, Adafruit GFX Library, Adafruit ST7735 and ST7789 Library (y dependencias sugeridas).
 No se usa el core Arduino Mbed RP2040, porque el código emplea métodos del core Philhower.
 
 Genera las cabeceras desde la raíz cada vez que cambie el HTML o el contrato:
@@ -69,7 +69,17 @@ node scripts/sync.cjs
 5. Desde el teléfono conéctate a esa red (acepta permanecer conectado aunque no haya internet), abre http://192.168.4.1. Debe decir Broche conectado después de recibir ACK del RP2040.
 6. Elige una animación, modifica texto y pulsa Guardar en el broche. Comprueba la pantalla y reinicia sin borrar NVS para verificar persistencia.
 
+### Comprobaciones sin flashear
+
+- En Windows usa `./scripts/usb.ps1` en cada orientación. Registra la pareja VID/PID, no supongas que el número COM es permanente.
+- `node tests/contract.cjs` comprueba los identificadores, los límites de mensajes de ejemplo y la sincronización web.
+- `node scripts/build-c3.cjs` usa los paquetes locales de Arduino15 en Windows (Espressif 3.3.11, esp-rv32 2601 y esptool 5.3.1). El C3 usa cJSON del SDK. Genera exclusivamente la aplicación y comprueba la imagen con image-info. No incluye gestor de arranque ni tabla de particiones.
+- La configuración de compilación DIO 80 MHz, 4 MB es provisional. Confirmar flash, particiones y revisión antes de cualquier carga.
+
 ## 4. GitHub Pages
+
+Destino solicitado [Emilio17Parz/Broche-Ciberpunk](https://github.com/Emilio17Parz/Broche-Ciberpunk). La carpeta docs incluye .nojekyll y el editor autónomo. El servidor ESP32 entrega el mismo HTML por Wi-Fi con la API local. Mantener la rama de trabajo separada hasta inspeccionar el historial remoto y acordar la publicación.
+
 El editor es estático. Solo con autorización explícita para crear y publicar el repositorio y previa revisión del historial. En Settings → Pages elige Deploy from a branch → main → /docs. No incluyas contraseñas ni credenciales de red. El sitio de Pages sirve para editar y exportar/importar archivos; el control real se efectúa en el panel local del ESP32. No intentes solicitudes directas desde HTTPS público hacia HTTP privado: los navegadores restringen estas conexiones (mixed content/local network access). La página local funciona sin internet; el C3 no necesita iniciar sesión en GitHub.
 
 Flujo de uso del regalo:
@@ -94,7 +104,7 @@ Acentos se transliteran y emojis se sustituyen por '?'; el firmware inicial usa 
 
 ## 6. Pruebas y estado
 
-Consulta [VALIDACION.md](VALIDACION.md) antes de cargar firmware. Ambos sketches siguen sin compilar. La prueba del navegador usa una API simulada.
+Consulta [VALIDACION.md](VALIDACION.md) antes de cargar firmware. La aplicación C3 se compiló localmente con el SDK de Espressif. La compilación del Pico sigue pendiente. La prueba del navegador usa una API simulada.
 
 - Ejecuta `node tests/browser.cjs` con Chrome instalado. CHROMIUM_PATH permite elegir el ejecutable.
 - Pruebas complementarias con dependencias opcionales disponibles localmente mediante `node tests/test_editor_sim.cjs` y `py tests/test_editor.py`.
