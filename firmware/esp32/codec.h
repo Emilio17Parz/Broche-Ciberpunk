@@ -43,8 +43,11 @@ inline bool parseConfig(const String &raw,ClipConfig &out){
   ClipConfig c;
   c.scene=stringField(obj,"scene");c.text=stringField(obj,"text");c.motion=stringField(obj,"motion");
   c.fg=stringField(obj,"fg");c.bg=stringField(obj,"bg");
+  for(auto key:{"layout","font"})if(field(obj,key)&&!cJSON_IsString(field(obj,key)))return false;
+  if(field(obj,"layout"))c.layout=stringField(obj,"layout");
+  if(field(obj,"font"))c.font=stringField(obj,"font");
   if(!validScene(c.scene)||!validHex(c.fg)||!validHex(c.bg)||c.text.length()>40||
-     !(c.motion=="scroll"||c.motion=="fixed"||c.motion=="blink"))return false;
+     !(c.motion=="scroll"||c.motion=="fixed"||c.motion=="blink")||!validLayout(c.layout)||!validFont(c.font))return false;
   for(char ch:c.text)if(ch<32||ch>126)return false;
   c.speed=speed;c.brightness=br;c.size=sz;c.rotate=rot;c.border=border;c.bold=bold;c.eco=eco;
   out=c;
@@ -55,8 +58,8 @@ inline String configString(const ClipConfig &c){
   text.replace("\\","\\\\");text.replace("\"","\\\"");
   char buffer[384];
   int n=snprintf(buffer,sizeof(buffer),
-    R"({"v":1,"scene":"%s","text":"%s","fg":"%s","bg":"%s","motion":"%s","speed":%u,"brightness":%u,"size":%u,"rotate":%u,"border":%u,"bold":%u,"eco":%u})",
+    R"({"v":1,"scene":"%s","text":"%s","fg":"%s","bg":"%s","motion":"%s","speed":%u,"brightness":%u,"size":%u,"rotate":%u,"border":%u,"bold":%u,"eco":%u,"layout":"%s","font":"%s"})",
     c.scene.c_str(),text.c_str(),c.fg.c_str(),c.bg.c_str(),c.motion.c_str(),
-    c.speed,c.brightness,c.size,c.rotate,c.border,c.bold,c.eco);
+    c.speed,c.brightness,c.size,c.rotate,c.border,c.bold,c.eco,c.layout.c_str(),c.font.c_str());
   return n>0&&n<int(sizeof(buffer))?String(buffer):String();
 }

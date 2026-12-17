@@ -13,7 +13,7 @@ jobs:
           - sketch: pico
             index: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
             core: rp2040:rp2040@6.5.0
-            fqbn: rp2040:rp2040:rpipico
+            fqbn: rp2040:rp2040:rpipico:freq=133
           - sketch: esp32
             index: https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
             core: esp32:esp32@3.3.11

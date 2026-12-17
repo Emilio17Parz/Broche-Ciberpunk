@@ -8,14 +8,14 @@ const gz=read('firmware/pico/web_page.h').match(/WEB_PAGE_GZ\[\] = \{([\d,]+)\}/
 assert.equal(require('node:zlib').gunzipSync(Buffer.from(gz)).toString('utf8'),web);
 assert.equal(web,read('firmware/esp32/web_page.h').split('R"CYBERCLIP(')[1].split(')CYBERCLIP"')[0]);
 const scenes=[...web.matchAll(/^\{id:'(\w+)'/gm)].map(m=>m[1]);
-assert.equal(new Set(scenes).size,14);
+assert.equal(new Set(scenes).size,17);
 assert.deepEqual(scenes.sort(),JSON.parse('['+config.match(/clipScenes\[\]=\{([^}]+)\}/)[1]+']').sort());
 let max=0;
 for(const scene of scenes){
   assert.ok(pico.includes('s=="'+scene+'"'),scene);
   assert.ok(web.includes("case '"+scene+"'")||scene==='text',scene);
   for(const ch of ['"','\\','~']){
-    const cfg={v:1,scene,text:ch.repeat(40),fg:'#ff00ff',bg:'#112233',motion:'scroll',speed:10,brightness:100,size:3,rotate:1,border:1,bold:1,eco:1};
+    const cfg={v:1,scene,text:ch.repeat(40),fg:'#ff00ff',bg:'#112233',motion:'scroll',speed:10,brightness:100,size:3,rotate:1,border:1,bold:1,eco:1,layout:'both',font:'serif'};
     const encoded=JSON.stringify(cfg);
     assert.ok(Buffer.byteLength(encoded)<384);
     const frame=JSON.stringify({type:'config',id:4294967295,config:cfg})+'\n';
@@ -39,4 +39,4 @@ assert.match(c3,/id->valuedouble==waitingID/);
 assert.ok(c3.indexOf('if(!sendConfig(desired))')<c3.indexOf('prefs.putString("config"'));
 assert.match(c3,/prefs.getString\("config",""\)!=encoded/);
 assert.match(c3,/parseConfig\(raw,current\)/);
-console.log('PASS static contract, 14 scenes, synchronized assets, longest sampled UART packet including LF',max);
+console.log('PASS static contract, '+scenes.length+' scenes, synchronized assets, longest sampled UART packet including LF',max);

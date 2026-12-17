@@ -20,4 +20,4 @@ Invoke-ClipArduino lib update-index
 Invoke-ClipArduino lib install --no-deps 'ArduinoJson@7.4.3' 'Adafruit BusIO@1.17.4' 'Adafruit GFX Library@1.12.6' 'Adafruit ST7735 and ST7789 Library@1.11.0'
 Invoke-ClipArduino core list
 Invoke-ClipArduino lib list
-Invoke-ClipArduino compile --fqbn rp2040:rp2040:rpipico --build-path (Join-Path $root 'build\pico') (Join-Path $root 'firmware\pico')
+Invoke-ClipArduino compile --fqbn rp2040:rp2040:rpipico:freq=133 --build-path (Join-Path $root 'build\pico') (Join-Path $root 'firmware\pico')

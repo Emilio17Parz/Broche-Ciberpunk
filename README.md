@@ -2,10 +2,10 @@
 Una suite para personalizar un broche digital sin servidor externo. Destinada a la **LILYGO T-PicoC3 RP2040 + ESP32-C3**, con TFT ST7789 de 135 × 240 píxeles; no es la T-Display-S3. La etiqueta comercial «Type Y» no identifica de manera inequívoca la revisión: verifica la serigrafía y el conector de tu unidad antes de flashear o conectar una batería.
 
 ## Qué incluye
-- Editor web responsive: 14 animaciones procedurales, texto editable de hasta 40 caracteres ASCII, colores, tamaño, velocidad, brillo, orientación y movimiento.
+- Editor web responsive: 17 animaciones procedurales (3 de arte ASCII: dona 3D giratoria, fuego y plasma; lluvia Matrix con caracteres ASCII y estelas), composición «animación + texto», «solo animación» o «solo texto», 5 tipos de letra (pixel, sans, serif, máquina de escribir y retro mini), texto editable de hasta 40 caracteres ASCII, texto editable de hasta 40 caracteres ASCII, colores, tamaño, velocidad, brillo, orientación y movimiento.
 - Gothic Pop (tema Monster High por personalización del texto y calavera original de formas geométricas; sin logos ni imágenes oficiales), corazones, estrellas, Matrix, glitch, mariposas, ondas, pixel party, solo texto, glitch rosa, murciélagos, luna, sakura y juego retro.
 - Vista previa en Canvas (aproximada, no envío de video); exportación/importación JSON.
-- Firmware RP2040: dibuja las animaciones, gestiona botones y brillo, guarda la configuración en su flash y, en el segundo núcleo, controla el Wi-Fi del C3.
+- Firmware RP2040 (compilado a 133 MHz con el reloj de periféricos ligado al del sistema: SPI ~33 MHz, unos 30 fps medidos): dibuja las animaciones, gestiona botones y brillo, guarda la configuración en su flash y, en el segundo núcleo, controla el Wi-Fi del C3.
 - Wi-Fi AP WPA2 del ESP32-C3 con su firmware ESP-AT de fábrica, servidor HTTP local y API con token, sin reprogramar el C3.
 - Misma página en GitHub Pages y dentro de la placa (sin CDN, sin cuentas).
 - Botón GP6: encender/apagar retroiluminación. GP7 reinicia la animación al soltarlo. Mantenerlo 800 ms cambia de escena temporalmente hasta la siguiente sincronización. Apagar la pantalla **no apaga eléctricamente toda la placa**.
