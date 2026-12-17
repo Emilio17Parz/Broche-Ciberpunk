@@ -44,3 +44,4 @@ credentials*.json
 *.local.json
 *.backup
 *.dmp
+RELEVO_CLAUDE.md
