@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+*.secret
+__pycache__/
+node_modules/
+build/
+.pio/
+ArduinoCache/
+*.log
+*.bin
+*.uf2
+*.elf
