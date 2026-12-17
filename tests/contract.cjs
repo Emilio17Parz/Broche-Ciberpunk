@@ -8,6 +8,11 @@ const gz=read('firmware/pico/web_page.h').match(/WEB_PAGE_GZ\[\] = \{([\d,]+)\}/
 assert.equal(require('node:zlib').gunzipSync(Buffer.from(gz)).toString('utf8'),web);
 assert.equal(web,read('firmware/esp32/web_page.h').split('R"CYBERCLIP(')[1].split(')CYBERCLIP"')[0]);
 new Function(web.slice(web.indexOf('<script>')+8,web.indexOf('</script>'))); // editor script must parse
+// Nested mix() must stay parseable by rgb(), or twice-mixed colours render black in the preview.
+const mixJs=new Function(web.match(/function rgb[^\n]*/)[0]+web.match(/function mix[^\n]*/)[0]+';return mix')();
+assert.equal(mixJs(mixJs('#ff0000','#0000ff',128),'#000000',255),'#80007f');
+// Baked sprite slots are shared by all scenes; a scene change must drop them.
+assert.match(pico,/if\(s!=baked\)\{baked=s;resetBakes\(\);\}/);
 const scenes=[...web.matchAll(/^\{id:'(\w+)'/gm)].map(m=>m[1]);
 assert.equal(new Set(scenes).size,17);
 assert.deepEqual(scenes.sort(),JSON.parse('['+config.match(/clipScenes\[\]=\{([^}]+)\}/)[1]+']').sort());

@@ -103,3 +103,12 @@ Todo lo siguiente se midió en la placa real, alimentada solo por USB y fuera de
 - Cada preset trae su composición: Gothic Pop con texto, «Solo texto» solo con texto y el resto solo animación. El usuario puede cambiarla.
 - Medido en placa por Wi-Fi real: las escenas clásicas tardan entre 19,7 y 23,8 ms por cuadro (unos 30 fps); la configuración del usuario se restauró.
 - Pasan `contract.cjs` (que ahora también compila el script del editor; esta vez detectó barras invertidas perdidas al generar el código) y `browser.cjs` en 5 anchos. La vista previa de las 17 escenas se revisó con capturas de Chrome. Falta que el usuario revise la pantalla física.
+
+### Figuras «3D» sombreadas (a petición del usuario: «que se vean como la dona»)
+
+- La calavera, los corazones, las estrellas de cinco puntas, las mariposas, los cubos, los murciélagos y las flores de sakura pasan a ser campos de distancia con relieve (normales), iluminados por una luz que se mueve y dibujados con la rampa ASCII. Bajo cada carácter va una silueta a media celda. La luna es una esfera con cráteres y el mar, un campo de alturas en perspectiva.
+- Primera medición en placa, evaluando las formas en cada cuadro: murciélagos 442 ms, calavera 109 ms, mariposas 89 ms y corazones 64 ms por cuadro. Es demasiado lento porque el RP2040 no tiene FPU.
+- Solución: cada variante (tamaño, fase de aleteo o paso de giro, 6 por figura) se calcula una sola vez en una arena de 16 KB que se vacía al cambiar de escena. En cada cuadro solo se recalcula la iluminación y se dibuja en posiciones de píxel, de modo que el movimiento es suave. La vista previa web usa la misma cuantización.
+- Nueva medición en placa por Wi-Fi real: calavera 23,6 ms, corazones 25,5, estrellas 22,2, mariposas 26,3, cubos 22,7, murciélagos 29,3, sakura 23,5, mar 36,4, luna 36,5; el resto entre 19,9 y 33,8 ms. La memoria libre bajó de 174 KB a 156 KB. Se probó la configuración heredada (200) y una fuente inválida (400), y la configuración del usuario se restauró.
+- Se corrigió un error que solo afectaba a la vista previa web: `mix()` devolvía `rgb()` y `rgb()` solo lee `#hex`, así que los colores mezclados dos veces salían negros. `contract.cjs` ahora lo comprueba, igual que el vaciado de la arena al cambiar de escena.
+- Revisado en capturas 2× de dos momentos de la animación. Falta que el usuario revise la pantalla física.

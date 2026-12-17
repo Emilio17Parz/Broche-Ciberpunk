@@ -159,33 +159,133 @@ void twinkles(float t,uint16_t fg,int n,int skipFrom,int skipTo){
     cell(x,y,".+*"[l],mix(0xffff,fg,70+l*60));
   }
 }
+// "3D" ASCII, like the donut: 2D signed-distance shapes inflated into domes and lit by a moving light.
+// The RP2040 has no FPU (sampling the fields every frame cost up to 440 ms), so each shape variant is
+// baked once into normals + a half-cell silhouette mask, and a frame only relights and blits it.
+float LX,LY,LZ;
+void setLight(float t){float a=t*.5f;LX=cosf(a)*.5f;LY=-.45f;LZ=.8f;float n=1/sqrtf(LX*LX+LY*LY+LZ*LZ);LX*=n;LY*=n;LZ*=n;}
+uint16_t litColor(float lum,uint16_t col,uint16_t bg){return lum>.8f?mix(0xffff,col,int((lum-.8f)*900)):mix(col,bg,50+int(lum*256));}
+void shadeLum(int cx,int cy,float lum,uint16_t col,uint16_t bg){lum=constrain(lum,0.f,1.f);cell(cx,cy,ramp[1+int(lum*8.99f)],litColor(lum,col,bg));}
+// Glyph at any pixel position (sprites move smoothly instead of cell by cell).
+void glyphAt(int px,int py,char c,uint16_t col){
+  if(c<=32||c>126)return;
+  uint16_t *buf=frame.getBuffer();
+  for(int x=0;x<5;x++){int X=px+x;if(X<0||X>=W)continue;for(uint8_t b=glyph[c-32][x],y=0;b;b>>=1,y++){int Y=py+y;if((b&1)&&Y>=0&&Y<H)buf[Y*W+X]=col;}}
+}
+void slotAt(int px,int py,char c,uint16_t col,uint16_t fill){frame.fillRect(px,py,6,8,fill);glyphAt(px,py,c,col);}
+constexpr int ARENA_CELLS=4096,SCRATCH_CELLS=400,SLOTS=48;
+struct Bake{int16_t off;uint8_t w,h;};
+int8_t arena[ARENA_CELLS*4],scratch[SCRATCH_CELLS*4];int arenaUsed;Bake bakes[SLOTS];
+void resetBakes(){arenaUsed=0;for(auto &b:bakes)b.off=-1;}
+// Per cell: normal x,y,z (×127) and a mask (bits 0-3 silhouette quarters, bit 4 lit glyph). f is centred at 0,0.
+void bakeInto(int8_t *out,float (*f)(float,float),int w,int h,float soft){
+  for(int cy=0;cy<h;cy++)for(int cx=0;cx<w;cx++){
+    int8_t *o=out+(cy*w+cx)*4;o[3]=0;
+    float px=(cx-w*.5f)*6,py=(cy-h*.5f)*8,x=px+3,y=py+4,d=f(x,y);
+    if(d>6)continue; // quarter samples lie within 3.2 px of the centre; margin covers the approximate ellipse fields
+    for(int q=0;q<4;q++)if(f(px+(q&1)*3+1.5f,py+(q>>1)*4+2)<0)o[3]|=1<<q;
+    if(d>0)continue;
+    float gx=(f(x+2,y)-d)*.5f,gy=(f(x,y+2)-d)*.5f,e=fminf(1,-d/soft),k=1-e,nx=gx*k,ny=gy*k,nz=e+.25f,n=127/sqrtf(nx*nx+ny*ny+nz*nz);
+    o[0]=int8_t(nx*n);o[1]=int8_t(ny*n);o[2]=int8_t(nz*n);o[3]|=16;
+  }
+}
+// Draws variant `slot` of a shape centred at (X,Y), baking it on first use; rx/ry are its half extents.
+void lit(int slot,float (*f)(float,float),float rx,float ry,float soft,float X,float Y,uint16_t col,uint16_t bg){
+  int w=int(rx*2/6)+2,h=int(ry*2/8)+2;int8_t *data;
+  if(slot>=0&&slot<SLOTS&&bakes[slot].off>=0)data=arena+bakes[slot].off*4;
+  else if(slot>=0&&slot<SLOTS&&arenaUsed+w*h<=ARENA_CELLS){bakes[slot]={int16_t(arenaUsed),uint8_t(w),uint8_t(h)};data=arena+arenaUsed*4;arenaUsed+=w*h;bakeInto(data,f,w,h,soft);}
+  else if(w*h<=SCRATCH_CELLS){data=scratch;bakeInto(data,f,w,h,soft);} // out of arena: correct but slow
+  else return;
+  int ox=int(floorf(X-w*3+.5f)),oy=int(floorf(Y-h*4+.5f));uint16_t under=mix(col,bg,70);
+  for(int cy=0;cy<h;cy++)for(int cx=0;cx<w;cx++){
+    const int8_t *o=data+(cy*w+cx)*4;if(!o[3])continue;
+    int px=ox+cx*6,py=oy+cy*8;
+    for(int q=0;q<4;q++)if(o[3]&1<<q)frame.fillRect(px+(q&1)*3,py+(q>>1)*4,3,4,under);
+    if(o[3]&16){float l=fminf(1,.22f+.78f*fmaxf(0,(o[0]*LX+o[1]*LY+o[2]*LZ)*(1/127.f)));glyphAt(px,py,ramp[1+int(l*8.99f)],litColor(l,col,bg));}
+  }
+}
+// Lit sphere with optional craters; lx/ly/lz must be normalized.
+void sphere(float sx,float sy,float r,float lx,float ly,float lz,uint16_t col,uint16_t bg,bool craters){
+  static const float cr[][3]={{-.35f,-.2f,.2f},{.25f,.3f,.17f},{.1f,-.45f,.12f},{-.15f,.45f,.1f}};
+  int c0=max(0,int((sx-r)/6)),c1=min(GW-1,int((sx+r)/6)),r0=max(0,int((sy-r-3)/8)),r1=min(GH-1,int((sy+r-3)/8));
+  uint16_t under=mix(col,bg,35);
+  for(int cy=r0;cy<=r1;cy++)for(int cx=c0;cx<=c1;cx++){
+    int px=cx*6,py=3+cy*8;
+    for(int q=0;q<4;q++){float u=(px+(q&1)*3+1.5f-sx)/r,v=(py+(q>>1)*4+2-sy)/r;if(u*u+v*v<1)frame.fillRect(px+(q&1)*3,py+(q>>1)*4,3,4,under);}
+    float dx=(px+3-sx)/r,dy=(py+4-sy)/r,q=dx*dx+dy*dy;if(q>1)continue;
+    float lum=dx*lx+dy*ly+sqrtf(1-q)*lz;
+    if(craters)for(auto &c:cr){float u=dx-c[0],v=dy-c[1];if(u*u+v*v<c[2]*c[2])lum*=.55f;}
+    shadeLum(cx,cy,lum<0?.06f:lum,col,bg);
+  }
+}
+float sdCircle(float x,float y,float r){return sqrtf(x*x+y*y)-r;}
+float sdBox(float x,float y,float bx,float by,float r){float qx=fabsf(x)-bx+r,qy=fabsf(y)-by+r,ox=fmaxf(qx,0),oy=fmaxf(qy,0);return sqrtf(ox*ox+oy*oy)+fminf(fmaxf(qx,qy),0)-r;}
+float sdEllipse(float x,float y,float a,float b){return (sqrtf(x*x/(a*a)+y*y/(b*b))-1)*fminf(a,b);}
+float smin(float a,float b,float k){float h=fmaxf(k-fabsf(a-b),0)/k;return fminf(a,b)-h*h*k*.25f;}
+float sdTri(float px,float py,float ax,float ay,float bx,float by,float cx,float cy){
+  float e0x=bx-ax,e0y=by-ay,e1x=cx-bx,e1y=cy-by,e2x=ax-cx,e2y=ay-cy;
+  float v0x=px-ax,v0y=py-ay,v1x=px-bx,v1y=py-by,v2x=px-cx,v2y=py-cy;
+  float h0=constrain((v0x*e0x+v0y*e0y)/(e0x*e0x+e0y*e0y),0.f,1.f),h1=constrain((v1x*e1x+v1y*e1y)/(e1x*e1x+e1y*e1y),0.f,1.f),h2=constrain((v2x*e2x+v2y*e2y)/(e2x*e2x+e2y*e2y),0.f,1.f);
+  float q0x=v0x-e0x*h0,q0y=v0y-e0y*h0,q1x=v1x-e1x*h1,q1y=v1y-e1y*h1,q2x=v2x-e2x*h2,q2y=v2y-e2y*h2;
+  float s=e0x*e2y-e0y*e2x>0?1:-1;
+  float dd=fminf(fminf(q0x*q0x+q0y*q0y,q1x*q1x+q1y*q1y),q2x*q2x+q2y*q2y);
+  float ss=fminf(fminf(s*(v0x*e0y-v0y*e0x),s*(v1x*e1y-v1y*e1x)),s*(v2x*e2y-v2y*e2x));
+  return -sqrtf(dd)*(ss>0?1:-1);
+}
+// Heart of height ~1 with its tip at the origin, y up (Inigo Quilez's exact SDF).
+float sdHeart(float x,float y){
+  x=fabsf(x);
+  if(y+x>1){float dx=x-.25f,dy=y-.75f;return sqrtf(dx*dx+dy*dy)-.35355f;}
+  float b=y-1,m=.5f*fmaxf(x+y,0),c=x-m,e=y-m;
+  return sqrtf(fminf(x*x+b*b,c*c+e*e))*(x-y>0?1:-1);
+}
+// Five-pointed star (Inigo Quilez's sdStar5), rf = inner/outer radius ratio.
+float sdStar5(float px,float py,float r,float rf){
+  const float k1x=.809017f,k1y=-.587785f,k2x=-k1x,k2y=k1y;
+  px=fabsf(px);float d=2*fmaxf(k1x*px+k1y*py,0);px-=d*k1x;py-=d*k1y;
+  d=2*fmaxf(k2x*px+k2y*py,0);px-=d*k2x;py-=d*k2y;px=fabsf(px);py-=r;
+  float bx=-rf*k1y,by=rf*k1x-1,h=constrain((px*bx+py*by)/(bx*bx+by*by),0.f,r),qx=px-bx*h,qy=py-by*h;
+  return sqrtf(qx*qx+qy*qy)*(py*bx-px*by>0?1:-1);
+}
+int phase(float v,int n){return constrain(int(v*n),0,n-1);} // v in 0..1 -> one of n baked variants
+const float SK=1.15f; // skull scale
+float skullSdf(float x,float y){
+  x/=SK;y/=SK;float ax=fabsf(x);
+  float d=smin(sdCircle(x,y+8,31),sdBox(x,y-22,17,12,6),12);
+  d=smin(d,sdCircle(ax-15,y-8,11),8);       // cheekbones
+  d=fmaxf(d,-sdEllipse(ax-12.5f,y-3,9,8));   // eye sockets
+  return fmaxf(d,-sdCircle(x,y-15,4.5f))*SK; // nose
+}
+float bowSdf(float x,float y){x/=SK;y/=SK;return SK*fminf(fminf(sdEllipse(x+9,y,10,7),sdEllipse(x-9,y,10,7)),sdCircle(x,y,4.5f));}
 void gothicScene(float t,uint16_t fg,uint16_t bg){
-  static const char *const skull[]={"  .-===-.  "," /       \\ ","| (@) (@) |","|    A    |"," \\ ||||| / ","  '-----'  "};
-  static const char *const bow[]={">o<"};
-  twinkles(t,fg,14,12,27);
-  int y=3+int(roundf(sinf(t*2)));
-  sprite(14,y,skull,6,fg);
-  uint16_t eye=mix(0xffff,fg,int(128+127*sinf(t*3)));cell(17,y+2,'@',eye);cell(21,y+2,'@',eye);
-  sprite(22,y-1,bow,1,accent);
+  twinkles(t,fg,16,8,31);setLight(t);
+  float X=120,Y=55+3*sinf(t*1.5f);
+  lit(0,skullSdf,36*SK,41*SK,16,X,Y,fg,bg);
+  lit(1,bowSdf,21*SK,8*SK,8,X+24*SK,Y-34*SK,accent,bg);
+  uint16_t glow=mix(0xffff,accent,int(140+110*sinf(t*3)));
+  for(int s=-1;s<=1;s+=2)slotAt(int(X+s*12.5f*SK)-3,int(Y+3*SK)-4,'@',glow,mix(fg,bg,25));
+  for(int k=-2;k<=2;k++)slotAt(int(X)+k*6-3,int(Y+26*SK)-4,'|',mix(0xffff,fg,120),mix(fg,bg,40));
 }
+float HS,HC,HN;
+float heartSdf(float x,float y){return sdHeart((x*HC+y*HN)/HS,(x*HN-y*HC)/HS+.55f)*HS;}
 void heartsScene(float t,uint16_t fg,uint16_t bg){
-  static const char *const big[]={" @@ @@ ","@@@@@@@"," @@@@@ ","  @@@  ","   @   "};
-  static const char *const small[]={"# #","###"," # "};
-  for(int pass=0;pass<2;pass++)for(int i=0;i<8;i++){
-    bool near=i%3==0;if(near!=(pass==1))continue;
-    int y=GH-int(pmod(t*(near?3.f:2.f)+i*4.3f,GH+(near?7:5)));
-    int x=int(pmod(i*9.7f,GW-7))+int(roundf(sinf(t*1.5f+i)*1.5f));
-    if(near)sprite(x,y,big,5,fg);else sprite(x,y,small,3,mix(fg,bg,150));
+  setLight(t);
+  for(int i=4;i>=0;i--){ // far (small, dim) first
+    int a=phase(.5f+.5f*sinf(t*1.3f+i),3);float ang=(a-1)*.3f;
+    HS=24+i*6;HC=cosf(ang);HN=sinf(ang);
+    lit(i*3+a,heartSdf,HS,HS,HS*.4f,25+(i*67)%190+sinf(t+i)*8,190-pmod(t*(14+i*3)+i*45,250),i>1?fg:mix(fg,bg,190+i*30),bg);
   }
 }
+float STR,STC,STS;
+float starSdf(float x,float y){return sdStar5(x*STC+y*STS,STS*x-STC*y,STR,.5f)*.9f;}
 void starsScene(float t,uint16_t fg,uint16_t bg){
-  for(int i=0;i<36;i++){
-    int layer=i%3,x=int(pmod(float(hash2(i,7)%GW)-t*(1.5f+layer*2.5f),GW)),y=hash2(i,8)%GH;
-    bool tw=sinf(t*3+i*2.1f)>.85f;
-    cell(x,y,tw?'*':".+*"[layer],tw?mix(0xffff,fg,200):mix(fg,bg,110+layer*70));
+  for(int i=0;i<30;i++){int x=int(pmod(float(hash2(i,7)%GW)-t*(1+i%3),GW)),y=hash2(i,8)%GH;cell(x,y,'.',mix(fg,bg,90+(i%3)*50));}
+  setLight(t);
+  for(int i=0;i<5;i++){
+    int r=phase(pmod(t*(.5f+i%3*.3f),1.2566f)/1.2566f,6);float a=r*.20944f; // 6 steps over the 72° symmetry
+    STR=14+(i*7)%14;STC=cosf(a);STS=sinf(a);
+    lit(i*6+r,starSdf,STR,STR,STR*.35f,pmod(i*62.f-t*(6+i%3*4),310)-35,22+(i*41)%92,i%3?fg:mix(0xffff,fg,120),bg);
   }
-  float p=pmod(t*.5f,4);
-  if(p<1){int x=int(p*50)-5,y=2+int(p*6);for(int k=0;k<5;k++)cell(x-k,y,k?'-':'*',mix(0xffff,fg,230-k*45));}
 }
 void glitchScene(float t,uint16_t fg,uint16_t bg,uint16_t acc){
   static const char noise[]="#%@=+*/\\|<>[]{}01";
@@ -200,59 +300,79 @@ void glitchScene(float t,uint16_t fg,uint16_t bg,uint16_t acc){
   }
   if(hash2(99,b)%4==0){int y=hash2(98,b)%GH;for(int x=0;x<GW;x++)cell(x,y,'-',mix(0xffff,fg,180));}
 }
+const float FK=1.6f; // butterfly scale
+float BFW;
+float flySdf(float x,float y){
+  x/=FK;y/=FK;float ax=fabsf(x)/BFW;
+  float w=fminf(sdEllipse(ax-13,y+5,13,10),sdEllipse(ax-9,y-8,8,7))*BFW;
+  return fminf(w,sdEllipse(x,y,2.5f,12))*FK;
+}
 void butterflyScene(float t,uint16_t fg,uint16_t bg){
-  static const char *const open[]={"\\\\ //"," (o) ","// \\\\"};
-  static const char *const shut[]={" | | "," (o) "," | | "};
-  for(int i=0;i<4;i++){
-    int x=int(roundf(17.5f+15*sinf(t*.7f+i*1.6f))),y=int(roundf(5.5f+5*sinf(t*1.1f+i*2.3f)));
-    sprite(x,y,int(t*6+i)%2?open:shut,3,mix(fg,bg,255-i*35));
+  setLight(t);
+  const uint16_t cols[]={fg,mix(fg,accent,140),mix(0xffff,fg,110)};
+  for(int i=0;i<3;i++){
+    int f=phase(fabsf(cosf(t*5+i)),6);BFW=.3f+.7f*f/5;
+    lit(f,flySdf,(28*BFW+4)*FK,26,9,120+75*sinf(t*.6f+i*2.1f),64+30*sinf(t*.9f+i*1.3f),cols[i],bg);
   }
 }
+// 3D sea: a perspective height field lit by the moon, fading into the distance.
 void wavesScene(float t,uint16_t fg,uint16_t bg){
-  for(int x=0;x<GW;x++){
-    float h=7+2.2f*sinf(x*.3f+t*1.6f)+1.1f*sinf(x*.13f-t*.9f);
-    for(int y=0;y<GH;y++){
-      float d=y-h;if(d<-.5f)continue;
-      if(d<.5f)cell(x,y,'~',mix(0xffff,fg,170));
-      else cell(x,y,d<2.5f?'=':d<5?'-':'.',mix(fg,bg,230-int(d*18)));
+  for(int i=0;i<12;i++)cell(hash2(i,5)%GW,hash2(i,6)%4,i%4?'.':'*',mix(0xffff,fg,60+(i%3)*50));
+  sphere(120,14,9,0,0,1,mix(0xffff,fg,150),bg,false);
+  const float lx=.3f,ly=.8f,lz=.52f;
+  for(int cy=5;cy<GH;cy++){
+    float z=22.f/(cy-3.6f),fade=constrain(1.25f-z*.045f,.3f,1.f);
+    for(int cx=0;cx<GW;cx++){
+      float X=(cx-19.5f)*z*.12f,p1=X*1.1f+z*.7f-t*2,p2=X*.5f-z*1.3f+t*1.3f;
+      float hx=.55f*cosf(p1)+.175f*cosf(p2),hz=.35f*cosf(p1)-.455f*cosf(p2);
+      float n=1/sqrtf(hx*hx+1+hz*hz),diff=fmaxf(0,(-hx*lx+ly-hz*lz)*n);
+      shadeLum(cx,cy,(.15f+.6f*diff*diff)*fade,fg,bg);
     }
-    if(sinf(x*1.7f+t*4)>.93f)cell(x,int(h)-1,'^',mix(0xffff,fg,220));
   }
 }
+float PB;
+float boxSdf(float x,float y){return sdBox(x,y,PB,PB,PB*.35f);}
 void pixelScene(float t,uint16_t fg,uint16_t bg){
-  static const char bits[]="#%@&*+o";
-  for(int i=0;i<40;i++){
-    int x=int(pmod(i*7.3f+t*(2+i%5),GW)),y=int(pmod(i*3.1f+t*(1.5f+i%4),GH));
-    cell(x,y,bits[(i+int(t*4))%7],i%4==0?mix(0xffff,fg,170):i%4==1?mix(fg,bg,140):fg);
+  setLight(t);
+  const uint16_t cols[]={fg,accent,mix(0xffff,fg,130),mix(fg,bg,150)};
+  for(int i=0;i<5;i++){
+    PB=10+(i*5)%9;
+    lit(i,boxSdf,PB,PB,PB,26+i*47+sinf(t*.7f+i)*6,128-PB-fabsf(sinf(t*(1.6f+i*.23f)+i))*60,cols[i%4],bg);
   }
+}
+float BF,BK;
+float batSdf(float x,float y){
+  x/=BK;y/=BK;float ax=fabsf(x);
+  float d=fminf(sdEllipse(x,y,6,9),sdTri(ax,y,2,-6,7,-6,6,-14)); // body + ears
+  float wing=fminf(sdTri(ax,y,4,-3,34,-6+BF*14,30,8+BF*6),sdTri(ax,y,4,2,30,8+BF*6,14,10))-2;
+  wing=fmaxf(wing,-sdCircle(ax-22,y-14-BF*4,6));                  // scalloped trailing edge
+  return fminf(d,wing)*BK;
 }
 void batsScene(float t,uint16_t fg,uint16_t bg){
-  static const char *const up[]={"/\\^v^/\\"};
-  static const char *const down[]={"\\/^v^\\/"};
-  static const char *const moon[]={" .-. ","(   )"," '-' "};
-  sprite(33,1,moon,3,mix(0xffff,fg,90));
-  for(int i=0;i<6;i++){
-    int x=int(pmod(t*(3+i%3*1.5f)+i*9,GW+8))-4,y=2+int(i*2.2f+sinf(t*2+i)*1.5f);
-    sprite(x,y,int(t*5+i)%2?up:down,1,mix(fg,bg,255-(i%3)*50));
+  twinkles(t,fg,10,26,39);
+  float a=t*.2f;sphere(204,32,22,sinf(a)*.6f,-.3f,.74f,mix(0xffff,fg,90),bg,true);
+  setLight(t);
+  for(int i=2;i>=0;i--){ // far (small) first
+    int f=phase(.5f+.5f*sinf(t*7+i*2),6);BF=f/2.5f-1;BK=1.9f-i*.45f;
+    lit(i*6+f,batSdf,38*BK,22*BK,6*BK,pmod(t*22*(1+i*.3f)+i*130,400)-80,40+i*28+sinf(t*2+i)*8,mix(fg,bg,255-i*45),bg);
   }
 }
 void moonScene(float t,uint16_t fg,uint16_t bg){
-  twinkles(t,fg,16,11,29);
-  float glow=.9f+.1f*sinf(t);
-  for(int y=0;y<GH;y++)for(int x=10;x<30;x++){
-    float px=(x-19.5f)*6,py=(y-7)*8,d=sqrtf(px*px+py*py);
-    if(d>46)continue;
-    float dx=px-14,dy=py+10;if(sqrtf(dx*dx+dy*dy)<40)continue;
-    asciiLevel(x,y,glow*(.45f+.55f*(1-d/46)),fg,bg);
-  }
+  twinkles(t,fg,18,8,31);
+  float a=t*.25f,lx=sinf(a),ly=-.25f,lz=cosf(a),n=1/sqrtf(lx*lx+ly*ly+lz*lz);
+  sphere(120,66,52,lx*n,ly*n,lz*n,fg,bg,true);
 }
+float FR,FA;
+float flowerSdf(float x,float y){return sqrtf(x*x+y*y)-FR*(.55f+.45f*fabsf(cosf((atan2f(y,x)+FA)*2.5f)));}
 void sakuraScene(float t,uint16_t fg,uint16_t bg){
   for(int x=0;x<16;x++)cell(x,x/5,x%5==4?'\\':'=',mix(fg,bg,120));
-  static const int bx[]={2,6,9,13},by[]={1,2,1,3};
-  for(int k=0;k<4;k++)cell(bx[k],by[k],'@',mix(0xffff,fg,100));
-  for(int i=0;i<16;i++){
-    int x=int(pmod(i*5.3f+sinf(t+i)*2+t*1.2f,GW)),y=int(pmod(t*(1.5f+i%3*.6f)+i*2.7f,GH));
-    cell(x,y,"*o*."[(int(t*4)+i)%4],mix(fg,bg,255-(i%3)*50));
+  for(int i=0;i<10;i++)cell(int(pmod(i*5.3f+sinf(t+i)*2+t*1.2f,GW)),int(pmod(t*(1.5f+i%3*.6f)+i*2.7f,GH)),"*o*."[(int(t*4)+i)%4],mix(fg,bg,150));
+  setLight(t);
+  for(int i=0;i<5;i++){
+    int r=phase(pmod(t*(.5f+i*.2f),1.2566f)/1.2566f,6);FR=14+(i*5)%10;FA=r*.20944f;
+    float X=pmod(i*53+sinf(t+i)*15+t*6,260)-10,Y=pmod(t*(10+i*3)+i*30,170)-20;
+    lit(i*6+r,flowerSdf,FR,FR,FR*.5f,X,Y,i%2?fg:mix(0xffff,fg,110),bg);
+    slotAt(int(X)-3,int(Y)-4,'@',mix(0xffff,accent,150),mix(fg,bg,60));
   }
 }
 void retroScene(float t,uint16_t fg,uint16_t bg){
@@ -296,6 +416,7 @@ void render(){
   float t=(millis()-began)*0.001f*(.3f+active.speed*.22f);
   uint16_t fg=rgb565(active.fg),bg=rgb565(active.bg);frame.fillScreen(bg);
   const String &s=active.scene;
+  static String baked;if(s!=baked){baked=s;resetBakes();} // sprite slots are reused by every scene
   if(active.layout=="text"){}
   else if(s=="gothic")gothicScene(t,fg,bg);
   else if(s=="hearts")heartsScene(t,fg,bg);

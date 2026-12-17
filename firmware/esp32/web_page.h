@@ -59,7 +59,7 @@ $('reset').onclick=()=>{stopList();cfg={...defaults};sync();setFeedback('Configu
 $('pause').onclick=()=>{paused=!paused;if(paused)freezeAt=performance.now();else started+=performance.now()-freezeAt;$('pause').textContent=paused?'Continuar':'Pausar'};
 const GW=40,GH=16,ramp=' .:-=+*#%@';let heat=new Uint8Array(GW*(GH+1)),fireLast=0;
 function rgb(h){const n=parseInt(h.slice(1),16);return[n>>16,n>>8&255,n&255]}
-function mix(a,b,k){k=Math.max(0,Math.min(255,k))/255;const x=rgb(a),y=rgb(b);return'rgb('+x.map((v,i)=>Math.round(v*k+y[i]*(1-k))).join(',')+')'}
+function mix(a,b,k){k=Math.max(0,Math.min(255,k))/255;const x=rgb(a),y=rgb(b);return'#'+x.map((v,i)=>Math.round(v*k+y[i]*(1-k)).toString(16).padStart(2,'0')).join('')}
 function cell(cx,cy,c,col){if(c!==' '&&cx>=0&&cx<GW&&cy>=0&&cy<GH){ctx.fillStyle=col;ctx.fillText(c,cx*6,3+cy*8)}}
 function level(cx,cy,v){const l=Math.max(0,Math.min(9,Math.floor(v*9.99)));if(l)cell(cx,cy,ramp[l],l>=8?mix('#ffffff',cfg.fg,90):mix(cfg.fg,cfg.bg,70+l*20))}
 function ascii(t){ctx.font='8px monospace';ctx.textBaseline='top';let x,y;switch(cfg.scene){
@@ -80,31 +80,90 @@ function sprite(cx,cy,rows,col){rows.forEach((r,y)=>[...r].forEach((c,x)=>cell(c
 const accent='#ff3c8c',W8='#ffffff';
 function twinkles(t,n,from,to){for(let i=0;i<n;i++){const x=hash2(i,1)%GW,y=hash2(i,2)%GH;if(x>=from&&x<=to)continue;const l=Math.max(0,Math.min(2,Math.trunc(1.5+1.5*Math.sin(t*2+i*1.3))));cell(x,y,'.+*'[l],mix(W8,cfg.fg,70+l*60))}}
 function classic(t){const fg=cfg.fg,bg=cfg.bg;let x,y;switch(cfg.scene){
-case 'gothic':{twinkles(t,14,12,27);y=3+Math.round(Math.sin(t*2));sprite(14,y,['  .-===-.  ',' /       \\ ','| (@) (@) |','|    A    |',' \\ ||||| / ',"  '-----'  "],fg);
-  const eye=mix(W8,fg,Math.trunc(128+127*Math.sin(t*3)));cell(17,y+2,'@',eye);cell(21,y+2,'@',eye);sprite(22,y-1,['>o<'],accent);break}
-case 'hearts':for(let pass=0;pass<2;pass++)for(let i=0;i<8;i++){const near=i%3===0;if(near!==(pass===1))continue;y=GH-Math.trunc(pmod(t*(near?3:2)+i*4.3,GH+(near?7:5)));x=Math.trunc(pmod(i*9.7,GW-7))+Math.round(Math.sin(t*1.5+i)*1.5);
-  if(near)sprite(x,y,[' @@ @@ ','@@@@@@@',' @@@@@ ','  @@@  ','   @   '],fg);else sprite(x,y,['# #','###',' # '],mix(fg,bg,150))}break;
-case 'stars':{for(let i=0;i<36;i++){const layer=i%3,tw=Math.sin(t*3+i*2.1)>.85;cell(Math.trunc(pmod(hash2(i,7)%GW-t*(1.5+layer*2.5),GW)),hash2(i,8)%GH,tw?'*':'.+*'[layer],tw?mix(W8,fg,200):mix(fg,bg,110+layer*70))}
-  const p=pmod(t*.5,4);if(p<1){x=Math.trunc(p*50)-5;y=2+Math.trunc(p*6);for(let k=0;k<5;k++)cell(x-k,y,k?'-':'*',mix(W8,fg,230-k*45))}break}
 case 'glitch':case 'pink':{const acc=cfg.scene==='pink'?W8:accent,noise='#%@=+*/\\|<>[]{}01',b=Math.trunc(t*8);
   for(y=0;y<GH;y++){const h=hash2(y,b),shift=(h>>>3)%5===0?h%7-3:0;for(let k=0;k<3;k++){const g=hash2(y*3+k,b+1000);if(g%3)continue;const x0=g%GW,len=3+(g>>>8)%12,col=(g>>>16)%4===0?acc:fg;for(x=x0;x<x0+len;x++)cell(x+shift,y,noise[hash2(x,y+b)%17],col)}}
   if(hash2(99,b)%4===0){y=hash2(98,b)%GH;for(x=0;x<GW;x++)cell(x,y,'-',mix(W8,fg,180))}break}
-case 'butterfly':for(let i=0;i<4;i++)sprite(Math.round(17.5+15*Math.sin(t*.7+i*1.6)),Math.round(5.5+5*Math.sin(t*1.1+i*2.3)),Math.trunc(t*6+i)%2?['\\\\ //',' (o) ','// \\\\']:[' | | ',' (o) ',' | | '],mix(fg,bg,255-i*35));break;
-case 'waves':for(x=0;x<GW;x++){const h=7+2.2*Math.sin(x*.3+t*1.6)+1.1*Math.sin(x*.13-t*.9);for(y=0;y<GH;y++){const d=y-h;if(d<-.5)continue;if(d<.5)cell(x,y,'~',mix(W8,fg,170));else cell(x,y,d<2.5?'=':d<5?'-':'.',mix(fg,bg,230-Math.trunc(d*18)))}
-  if(Math.sin(x*1.7+t*4)>.93)cell(x,Math.trunc(h)-1,'^',mix(W8,fg,220))}break;
-case 'pixel':for(let i=0;i<40;i++)cell(Math.trunc(pmod(i*7.3+t*(2+i%5),GW)),Math.trunc(pmod(i*3.1+t*(1.5+i%4),GH)),'#%@&*+o'[(i+Math.trunc(t*4))%7],i%4===0?mix(W8,fg,170):i%4===1?mix(fg,bg,140):fg);break;
-case 'bats':sprite(33,1,[' .-. ','(   )'," '-' "],mix(W8,fg,90));for(let i=0;i<6;i++)sprite(Math.trunc(pmod(t*(3+i%3*1.5)+i*9,GW+8))-4,2+Math.trunc(i*2.2+Math.sin(t*2+i)*1.5),[Math.trunc(t*5+i)%2?'/\\^v^/\\':'\\/^v^\\/'],mix(fg,bg,255-(i%3)*50));break;
-case 'moon':{twinkles(t,16,11,29);const glow=.9+.1*Math.sin(t);for(y=0;y<GH;y++)for(x=10;x<30;x++){const px=(x-19.5)*6,py=(y-7)*8,d=Math.hypot(px,py);if(d>46||Math.hypot(px-14,py+10)<40)continue;level(x,y,glow*(.45+.55*(1-d/46)))}break}
-case 'sakura':for(x=0;x<16;x++)cell(x,Math.trunc(x/5),x%5===4?'\\':'=',mix(fg,bg,120));[[2,1],[6,2],[9,1],[13,3]].forEach(([a,b])=>cell(a,b,'@',mix(W8,fg,100)));
-  for(let i=0;i<16;i++)cell(Math.trunc(pmod(i*5.3+Math.sin(t+i)*2+t*1.2,GW)),Math.trunc(pmod(t*(1.5+i%3*.6)+i*2.7,GH)),'*o*.'[(Math.trunc(t*4)+i)%4],mix(fg,bg,255-(i%3)*50));break;
 case 'retro':{const speed=16.5,ph=t*3;for(let k=0;k<3;k++)sprite(Math.trunc(pmod(k*14-t*1.5,GW+6))-3,1+k%2,['~~~~'],mix(fg,bg,90));
   for(x=0;x<GW;x++){cell(x,14,'=',fg);cell(x,15,(x+Math.trunc(t*speed))%4?'-':'+',mix(fg,bg,120))}
   sprite(7,12-Math.trunc(Math.max(0,Math.sin(ph))*4+.5),[' o ','/|\\'],mix(W8,fg,150));
   const ox=8+(pmod(1.5708-ph+3.1416,6.2832)-3.1416)*5.5;for(const o of [ox,ox+34.56]){cell(Math.trunc(o),12,'#',accent);cell(Math.trunc(o),13,'#',accent)}
   for(let k=0;k<4;k++)cell(Math.trunc(pmod(k*10-t*speed,GW)),8,'o',mix(W8,fg,200));
   [...('SCORE '+String(Math.trunc(t*10)%10000).padStart(4,'0'))].forEach((c,i)=>cell(29+i,0,c,fg));break}}}
+// "3D" ASCII mirror of firmware/pico/pico.ino: inflated signed-distance shapes lit by a moving light.
+// The firmware bakes each variant once (no FPU); the browser samples every frame with the same quantization.
+let LX=0,LY=0,LZ=1;
+function setLight(t){const a=t*.5;LX=Math.cos(a)*.5;LY=-.45;LZ=.8;const n=Math.hypot(LX,LY,LZ);LX/=n;LY/=n;LZ/=n}
+function litColor(l,col){return l>.8?mix(W8,col,Math.trunc((l-.8)*900)):mix(col,cfg.bg,50+Math.trunc(l*256))}
+function shadeLum(cx,cy,l,col){l=Math.max(0,Math.min(1,l));cell(cx,cy,ramp[1+Math.trunc(l*8.99)],litColor(l,col))}
+function glyphAt(px,py,c,col){ctx.fillStyle=col;ctx.fillText(c,px,py)}
+function slotAt(px,py,c,col,fill){ctx.fillStyle=fill;ctx.fillRect(px,py,6,8);glyphAt(px,py,c,col)}
+const phase=(v,n)=>Math.max(0,Math.min(n-1,Math.trunc(v*n)));
+function lit(f,rx,ry,soft,X,Y,col){
+  const w=Math.trunc(rx*2/6)+2,h=Math.trunc(ry*2/8)+2,ox=Math.floor(X-w*3+.5),oy=Math.floor(Y-h*4+.5),under=mix(col,cfg.bg,70);
+  for(let cy=0;cy<h;cy++)for(let cx=0;cx<w;cx++){
+    const px=(cx-w*.5)*6,py=(cy-h*.5)*8,x=px+3,y=py+4,d=f(x,y);if(d>6)continue;
+    const sx=ox+cx*6,sy=oy+cy*8;ctx.fillStyle=under;
+    for(let q=0;q<4;q++)if(f(px+(q&1)*3+1.5,py+(q>>1)*4+2)<0)ctx.fillRect(sx+(q&1)*3,sy+(q>>1)*4,3,4);
+    if(d>0)continue;
+    const gx=(f(x+2,y)-d)*.5,gy=(f(x,y+2)-d)*.5,e=Math.min(1,-d/soft),k=1-e,nx=gx*k,ny=gy*k,nz=e+.25,n=127/Math.hypot(nx,ny,nz);
+    const l=Math.min(1,.22+.78*Math.max(0,(Math.trunc(nx*n)*LX+Math.trunc(ny*n)*LY+Math.trunc(nz*n)*LZ)/127));
+    glyphAt(sx,sy,ramp[1+Math.trunc(l*8.99)],litColor(l,col));
+  }
+}
+const craters=[[-.35,-.2,.2],[.25,.3,.17],[.1,-.45,.12],[-.15,.45,.1]];
+function sphere(sx,sy,r,lx,ly,lz,col,withCraters){
+  const c0=Math.max(0,Math.trunc((sx-r)/6)),c1=Math.min(GW-1,Math.trunc((sx+r)/6)),r0=Math.max(0,Math.trunc((sy-r-3)/8)),r1=Math.min(GH-1,Math.trunc((sy+r-3)/8)),under=mix(col,cfg.bg,35);
+  for(let cy=r0;cy<=r1;cy++)for(let cx=c0;cx<=c1;cx++){
+    const px=cx*6,py=3+cy*8;
+    ctx.fillStyle=under;for(let q=0;q<4;q++){const u=(px+(q&1)*3+1.5-sx)/r,v=(py+(q>>1)*4+2-sy)/r;if(u*u+v*v<1)ctx.fillRect(px+(q&1)*3,py+(q>>1)*4,3,4)}
+    const dx=(px+3-sx)/r,dy=(py+4-sy)/r,q=dx*dx+dy*dy;if(q>1)continue;
+    let l=dx*lx+dy*ly+Math.sqrt(1-q)*lz;
+    if(withCraters)for(const[a,b,c]of craters)if((dx-a)**2+(dy-b)**2<c*c)l*=.55;
+    shadeLum(cx,cy,l<0?.06:l,col);
+  }
+}
+const sdCircle=(x,y,r)=>Math.hypot(x,y)-r;
+function sdBox(x,y,bx,by,r){const qx=Math.abs(x)-bx+r,qy=Math.abs(y)-by+r;return Math.hypot(Math.max(qx,0),Math.max(qy,0))+Math.min(Math.max(qx,qy),0)-r}
+const sdEllipse=(x,y,a,b)=>(Math.sqrt(x*x/(a*a)+y*y/(b*b))-1)*Math.min(a,b);
+function smin(a,b,k){const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25}
+function sdTri(px,py,ax,ay,bx,by,cx,cy){
+  const e0x=bx-ax,e0y=by-ay,e1x=cx-bx,e1y=cy-by,e2x=ax-cx,e2y=ay-cy,v0x=px-ax,v0y=py-ay,v1x=px-bx,v1y=py-by,v2x=px-cx,v2y=py-cy,cl=v=>Math.max(0,Math.min(1,v));
+  const h0=cl((v0x*e0x+v0y*e0y)/(e0x*e0x+e0y*e0y)),h1=cl((v1x*e1x+v1y*e1y)/(e1x*e1x+e1y*e1y)),h2=cl((v2x*e2x+v2y*e2y)/(e2x*e2x+e2y*e2y));
+  const q0x=v0x-e0x*h0,q0y=v0y-e0y*h0,q1x=v1x-e1x*h1,q1y=v1y-e1y*h1,q2x=v2x-e2x*h2,q2y=v2y-e2y*h2,s=e0x*e2y-e0y*e2x>0?1:-1;
+  const dd=Math.min(q0x*q0x+q0y*q0y,q1x*q1x+q1y*q1y,q2x*q2x+q2y*q2y),ss=Math.min(s*(v0x*e0y-v0y*e0x),s*(v1x*e1y-v1y*e1x),s*(v2x*e2y-v2y*e2x));
+  return -Math.sqrt(dd)*(ss>0?1:-1);
+}
+function sdStar5(px,py,r,rf){const k1x=.809017,k1y=-.587785,k2x=-k1x,k2y=k1y;px=Math.abs(px);let d=2*Math.max(k1x*px+k1y*py,0);px-=d*k1x;py-=d*k1y;d=2*Math.max(k2x*px+k2y*py,0);px-=d*k2x;py-=d*k2y;px=Math.abs(px);py-=r;
+  const bx=-rf*k1y,by=rf*k1x-1,h=Math.max(0,Math.min(r,(px*bx+py*by)/(bx*bx+by*by))),qx=px-bx*h,qy=py-by*h;return Math.hypot(qx,qy)*(py*bx-px*by>0?1:-1)}
+function sdHeart(x,y){x=Math.abs(x);if(y+x>1)return Math.hypot(x-.25,y-.75)-.35355;const b=y-1,m=.5*Math.max(x+y,0),c=x-m,e=y-m;return Math.sqrt(Math.min(x*x+b*b,c*c+e*e))*(x-y>0?1:-1)}
+function shaded(t){const fg=cfg.fg,bg=cfg.bg;switch(cfg.scene){
+case 'gothic':{twinkles(t,16,8,31);setLight(t);const SK=1.15,X=120,Y=55+3*Math.sin(t*1.5);
+  lit((x,y)=>{x/=SK;y/=SK;const ax=Math.abs(x);let d=smin(sdCircle(x,y+8,31),sdBox(x,y-22,17,12,6),12);d=smin(d,sdCircle(ax-15,y-8,11),8);d=Math.max(d,-sdEllipse(ax-12.5,y-3,9,8));return Math.max(d,-sdCircle(x,y-15,4.5))*SK},36*SK,41*SK,16,X,Y,fg);
+  lit((x,y)=>{x/=SK;y/=SK;return SK*Math.min(sdEllipse(x+9,y,10,7),sdEllipse(x-9,y,10,7),sdCircle(x,y,4.5))},21*SK,8*SK,8,X+24*SK,Y-34*SK,accent);
+  const glow=mix(W8,accent,Math.trunc(140+110*Math.sin(t*3)));for(const s of[-1,1])slotAt(Math.trunc(X+s*12.5*SK)-3,Math.trunc(Y+3*SK)-4,'@',glow,mix(fg,bg,25));
+  for(let k=-2;k<=2;k++)slotAt(Math.trunc(X)+k*6-3,Math.trunc(Y+26*SK)-4,'|',mix(W8,fg,120),mix(fg,bg,40));break}
+case 'hearts':setLight(t);for(let i=4;i>=0;i--){const a=phase(.5+.5*Math.sin(t*1.3+i),3),ang=(a-1)*.3,HS=24+i*6,HC=Math.cos(ang),HN=Math.sin(ang);
+  lit((x,y)=>sdHeart((x*HC+y*HN)/HS,(x*HN-y*HC)/HS+.55)*HS,HS,HS,HS*.4,25+(i*67)%190+Math.sin(t+i)*8,190-pmod(t*(14+i*3)+i*45,250),i>1?fg:mix(fg,bg,190+i*30))}break;
+case 'stars':for(let i=0;i<30;i++)cell(Math.trunc(pmod(hash2(i,7)%GW-t*(1+i%3),GW)),hash2(i,8)%GH,'.',mix(fg,bg,90+(i%3)*50));setLight(t);
+  for(let i=0;i<5;i++){const r=phase(pmod(t*(.5+i%3*.3),1.2566)/1.2566,6),a=r*.20944,R=14+(i*7)%14,C=Math.cos(a),S=Math.sin(a);
+  lit((x,y)=>sdStar5(x*C+y*S,S*x-C*y,R,.5)*.9,R,R,R*.35,pmod(i*62-t*(6+i%3*4),310)-35,22+(i*41)%92,i%3?fg:mix(W8,fg,120))}break;
+case 'butterfly':{setLight(t);const FK=1.6,cols=[fg,mix(fg,accent,140),mix(W8,fg,110)];for(let i=0;i<3;i++){const Wf=.3+.7*phase(Math.abs(Math.cos(t*5+i)),6)/5;
+  lit((x,y)=>{x/=FK;y/=FK;const ax=Math.abs(x)/Wf;return Math.min(Math.min(sdEllipse(ax-13,y+5,13,10),sdEllipse(ax-9,y-8,8,7))*Wf,sdEllipse(x,y,2.5,12))*FK},(28*Wf+4)*FK,26,9,120+75*Math.sin(t*.6+i*2.1),64+30*Math.sin(t*.9+i*1.3),cols[i])}break}
+case 'waves':{for(let i=0;i<12;i++)cell(hash2(i,5)%GW,hash2(i,6)%4,i%4?'.':'*',mix(W8,fg,60+(i%3)*50));sphere(120,14,9,0,0,1,mix(W8,fg,150),false);const lx=.3,ly=.8,lz=.52;
+  for(let cy=5;cy<GH;cy++){const z=22/(cy-3.6),fade=Math.max(.3,Math.min(1,1.25-z*.045));for(let cx=0;cx<GW;cx++){const X=(cx-19.5)*z*.12,p1=X*1.1+z*.7-t*2,p2=X*.5-z*1.3+t*1.3,hx=.55*Math.cos(p1)+.175*Math.cos(p2),hz=.35*Math.cos(p1)-.455*Math.cos(p2),
+    diff=Math.max(0,(-hx*lx+ly-hz*lz)/Math.sqrt(hx*hx+1+hz*hz));shadeLum(cx,cy,(.15+.6*diff*diff)*fade,fg)}}break}
+case 'pixel':{setLight(t);const cols=[fg,accent,mix(W8,fg,130),mix(fg,bg,150)];for(let i=0;i<5;i++){const B=10+(i*5)%9;
+  lit((x,y)=>sdBox(x,y,B,B,B*.35),B,B,B,26+i*47+Math.sin(t*.7+i)*6,128-B-Math.abs(Math.sin(t*(1.6+i*.23)+i))*60,cols[i%4])}break}
+case 'bats':{twinkles(t,10,26,39);const a=t*.2;sphere(204,32,22,Math.sin(a)*.6,-.3,.74,mix(W8,fg,90),true);setLight(t);
+  for(let i=2;i>=0;i--){const F=phase(.5+.5*Math.sin(t*7+i*2),6)/2.5-1,K=1.9-i*.45;
+  lit((x,y)=>{x/=K;y/=K;const ax=Math.abs(x),d=Math.min(sdEllipse(x,y,6,9),sdTri(ax,y,2,-6,7,-6,6,-14));let w=Math.min(sdTri(ax,y,4,-3,34,-6+F*14,30,8+F*6),sdTri(ax,y,4,2,30,8+F*6,14,10))-2;w=Math.max(w,-sdCircle(ax-22,y-14-F*4,6));return Math.min(d,w)*K},38*K,22*K,6*K,pmod(t*22*(1+i*.3)+i*130,400)-80,40+i*28+Math.sin(t*2+i)*8,mix(fg,bg,255-i*45))}break}
+case 'moon':{twinkles(t,18,8,31);const a=t*.25,lx=Math.sin(a),ly=-.25,lz=Math.cos(a),n=Math.hypot(lx,ly,lz);sphere(120,66,52,lx/n,ly/n,lz/n,fg,true);break}
+case 'sakura':{for(let x=0;x<16;x++)cell(x,Math.trunc(x/5),x%5===4?'\\':'=',mix(fg,bg,120));
+  for(let i=0;i<10;i++)cell(Math.trunc(pmod(i*5.3+Math.sin(t+i)*2+t*1.2,GW)),Math.trunc(pmod(t*(1.5+i%3*.6)+i*2.7,GH)),'*o*.'[(Math.trunc(t*4)+i)%4],mix(fg,bg,150));setLight(t);
+  for(let i=0;i<5;i++){const R=14+(i*5)%10,A=phase(pmod(t*(.5+i*.2),1.2566)/1.2566,6)*.20944,X=pmod(i*53+Math.sin(t+i)*15+t*6,260)-10,Y=pmod(t*(10+i*3)+i*30,170)-20;
+  lit((x,y)=>Math.hypot(x,y)-R*(.55+.45*Math.abs(Math.cos((Math.atan2(y,x)+A)*2.5))),R,R,R*.5,X,Y,i%2?fg:mix(W8,fg,110));slotAt(Math.trunc(X)-3,Math.trunc(Y)-4,'@',mix(W8,accent,150),mix(fg,bg,60))}break}}}
 const fontCss={sans:'Arial, Helvetica, sans-serif',serif:'Georgia, "Times New Roman", serif',mono:'"Courier New", monospace'};
-function draw(now){let t=((paused?freezeAt:now)-started)/1000*(.3+cfg.speed*.22);ctx.save();ctx.fillStyle=cfg.bg;ctx.fillRect(0,0,240,135);if(cfg.rotate){ctx.translate(240,135);ctx.rotate(Math.PI)}ctx.fillStyle=cfg.fg;let i,x,y;if(cfg.layout!=='text'){ascii(t);classic(t);}
+function draw(now){let t=((paused?freezeAt:now)-started)/1000*(.3+cfg.speed*.22);ctx.save();ctx.fillStyle=cfg.bg;ctx.fillRect(0,0,240,135);if(cfg.rotate){ctx.translate(240,135);ctx.rotate(Math.PI)}ctx.fillStyle=cfg.fg;let i,x,y;if(cfg.layout!=='text'){ascii(t);shaded(t);classic(t);}
 if(cfg.layout!=='anim'){const text=normalize({...cfg,text:cfg.text}).text;ctx.font=cfg.font==='pixel'?cfg.size*10+'px monospace':cfg.font==='retro'?(cfg.size+1)*6+'px monospace':'bold '+[13,17,25][cfg.size-1]+'px '+fontCss[cfg.font];ctx.textBaseline='middle';ctx.fillStyle=cfg.fg;let width=cfg.font==='pixel'?text.length*6*cfg.size:ctx.measureText(text).width;let offset=cfg.motion==='scroll'?240-(t*34)%(240+Math.max(1,width)):Math.max(0,(240-width)/2);if(cfg.motion!=='blink'||Math.floor(t/2)%2===0){for(let j=0;j<=cfg.bold;j++)ctx.fillText(text,offset+j,cfg.layout==='text'||cfg.scene==='text'?67:113);}}
 if(cfg.border){ctx.lineWidth=1;ctx.strokeStyle=cfg.fg;ctx.strokeRect(.5,.5,239,134)}
 ctx.restore();requestAnimationFrame(draw)}
