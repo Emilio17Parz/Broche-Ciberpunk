@@ -10,7 +10,7 @@
 WebServer server(80);
 Preferences prefs;
 ClipConfig current;
-HardwareSerial picoUart(1);
+HardwareSerial &picoUart=Serial1;
 String line,token,apName,apPass;
 bool lineOverflow=false,displayReady=false;
 uint32_t nextID=1,ackID=0,lastSync=0,lastAck=0;uint32_t waitingID=0,roundTrip=0;bool ackOK=false,needSync=true;
@@ -57,9 +57,9 @@ void setup(){
   picoUart.begin(38400,SERIAL_8N1,6,7);line.reserve(768);
   if(!prefs.begin("cyberclip",false)){Serial.println("Error NVS");return;}
   String raw=prefs.getString("config","");JsonDocument j;if(!deserializeJson(j,raw))parseConfig(j.as<JsonVariantConst>(),current);
+  WiFi.mode(WIFI_AP);
   apPass=prefs.getString("apPass","");if(apPass.length()<8){apPass=randomHex(12);if(!prefs.putString("apPass",apPass))return;}
   uint64_t mac=ESP.getEfuseMac();char suffix[7];snprintf(suffix,sizeof(suffix),"%06X",(unsigned int)(mac&0xffffff));apName=String("CyberClip-")+suffix;
-  WiFi.mode(WIFI_AP);
   token=randomHex(32);
   if(apPass.length()<8||token.length()!=32)return;
   bool started=WiFi.softAP(apName.c_str(),apPass.c_str(),1,0,2);
