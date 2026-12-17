@@ -17,7 +17,7 @@ bool paired=false,screenOn=true;
 void sendLine(JsonDocument &j){serializeJson(j,Serial2);Serial2.print('\n');}
 void ready(){JsonDocument j;j["type"]="ready";sendLine(j);}
 void ack(uint32_t id,bool ok){JsonDocument j;j["type"]="ack";j["id"]=id;j["ok"]=ok;sendLine(j);}
-void brightness(){analogWrite(LCD_BL,screenOn?map(active.brightness,0,100,0,255):0);}
+void brightness(){analogWrite(LCD_BL,screenOn?map(active.eco?min(20,int(active.brightness)):int(active.brightness),0,100,0,255):0);}
 void handleLine(){
   JsonDocument j;if(deserializeJson(j,line))return;
   if(j["type"]=="ping"){ready();return;}
@@ -45,15 +45,35 @@ void render(){
   else if(s=="hearts"){for(int i=0;i<9;i++)heart(10+i*29%235,80-int(fmodf(t*18+i*19,91)),4+i%4,fg);}
   else if(s=="stars"){for(int i=0;i<16;i++)star(int(fmodf(i*47+t*12,240)),10+i*23%74,2+int(1+sinf(t*2+i))*2,fg);}
   else if(s=="matrix"){frame.setTextSize(1);frame.setTextColor(fg);for(int i=0;i<24;i++)for(int j=0;j<5;j++){frame.setCursor(i*10,int(fmodf(t*23+i*17+j*12,95)));frame.print(char('0'+(i+j+int(t*3))%2));}}
-  else if(s=="glitch"){for(int i=0;i<12;i++)frame.fillRect((i*61+int(t*35)*(i+1))%240,5+i*6,12+i*5,2+i%4,i%3==0?0xf9f1:fg);}
+  else if(s=="glitch"||s=="pink"){for(int i=0;i<12;i++)frame.fillRect((i*61+int(t*35)*(i+1))%240,5+i*6,12+i*5,2+i%4,i%3==0?(s=="pink"?0xffff:0xf9f1):fg);}
   else if(s=="butterfly"){for(int i=0;i<5;i++){int x=27+i*46,y=40+int(sinf(t*2+i)*19),w=7+int(fabsf(sinf(t*5+i))*11);frame.fillTriangle(x,y,x-w*2,y-12,x-w,y+10,fg);frame.fillTriangle(x,y,x+w*2,y-12,x+w,y+10,fg);frame.fillRect(x-1,y-8,2,20,bg);}}
   else if(s=="waves"){for(int i=0;i<4;i++)for(int x=0;x<238;x+=2){int y=39+i*9+int(sinf(x*.055f+t*2+i)*15);frame.drawLine(x,y,x+2,39+i*9+int(sinf((x+2)*.055f+t*2+i)*15),fg);}}
   else if(s=="pixel"){for(int i=0;i<22;i++)frame.fillRect(int(fmodf(i*37+t*14,240)),5+i*21%75,3+(i%5)*2,3+(i%5)*2,fg);}
+  else if(s=="moon"){
+    frame.fillCircle(119,44,32,fg);frame.fillCircle(132,36,28,bg);
+    for(int i=0;i<7;i++)star(19+i*33,20+i*17%54,3+int(2*sinf(t+i)),fg);
+  }else if(s=="bats"){
+    for(int i=0;i<5;i++){
+      int x=25+i*47,y=40+int(14*sinf(t+i)),dy=int(13*sinf(4*t+i));
+      frame.fillCircle(x,y,5,fg);
+      for(int d:{-1,1})frame.fillTriangle(x,y,x+d*19,y+dy,x+d*9,y+7,fg);
+    }
+  }else if(s=="sakura"){
+    for(int i=0;i<12;i++){
+      int x=14+i*41%212,y=int(fmodf(t*14+i*23,90));
+      for(int k=0;k<5;k++)frame.fillCircle(x+int(5*cosf(k*1.257f+t)),y+int(5*sinf(k*1.257f+t)),3,fg);
+    }
+  }else if(s=="retro"){
+    int x=10+int(fmodf(t*40,210));
+    frame.fillRect(x,61-int(28*fabsf(sinf(t*3))),12,12,fg);
+    for(int i=0;i<12;i++)frame.fillRect(i*20,76,16,4,fg);
+  }
+  if(active.border)frame.drawRect(0,0,W,H,fg);
   frame.setTextSize(active.size);frame.setTextColor(fg);frame.setTextWrap(false);
   int tw=active.text.length()*6*active.size;
   int x=active.motion=="scroll"?240-int(fmodf(t*34,240+max(1,tw))):max(0,(240-tw)/2);
   int y=(s=="text"?68:109)-4*active.size;
-  if(active.motion!="blink"||int(t/2)%2==0){frame.setCursor(x,y);frame.print(active.text);}
+  if(active.motion!="blink"||int(t/2)%2==0){frame.setCursor(x,y);frame.print(active.text);if(active.bold){frame.setCursor(x+1,y);frame.print(active.text);}}
   // Rotate in the display driver; canvas dimensions remain landscape.
   static int orientation=1;
   int desired=active.rotate?3:1;
@@ -91,10 +111,16 @@ void loop(){
   static bool last1=true,last2=true;static uint32_t b1=0,b2=0;
   bool p1=digitalRead(BTN1),p2=digitalRead(BTN2);
   if(last1&&!p1&&now-b1>250){b1=now;screenOn=!screenOn;brightness();}
-  if(last2&&!p2&&now-b2>250){b2=now; // Reboot animation phase without changing persisted settings.
-    began=now;}
+  if(last2&&!p2)b2=now;
+  if(!last2&&p2&&now-b2>=35){
+    if(now-b2>=800){
+      const char* scenes[]={"gothic","hearts","stars","matrix","glitch","butterfly","waves","pixel","text","pink","bats","moon","sakura","retro"};
+      for(int i=0;i<14;i++)if(active.scene==scenes[i]){active.scene=scenes[(i+1)%14];break;}
+    }
+    began=now;
+  }
   last1=p1;last2=p2;
-  if(screenOn&&now-lastFrame>=66){lastFrame=now;uint32_t start=micros();render();
+  if(screenOn&&now-lastFrame>=(active.eco?150:66)){lastFrame=now;uint32_t start=micros();render();
     static uint32_t report=0;
     if(Serial && now-report>=5000){report=now;Serial.printf("frame_us=%lu heap=%lu\n",(unsigned long)(micros()-start),(unsigned long)rp2040.getFreeHeap());}}
 }

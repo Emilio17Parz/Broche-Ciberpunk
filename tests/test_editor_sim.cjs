@@ -16,8 +16,8 @@ const run=(s)=>vm.runInContext(s,context);
 (async()=>{
  await new Promise(r=>setImmediate(r));
  assert.equal(el('apply').disabled,false);assert.equal(el('message').value,'HOLA');
- assert.equal(el('library').children.length,9);
- for(let i=0;i<9;i++){
+ assert.equal(el('library').children.length,14);
+ for(let i=0;i<14;i++){
    el('library').children[i].click();
    assert.equal(el('library').children.filter(x=>x.selected).length,1);
    pendingFrames.shift()(1000+i*123);
@@ -39,5 +39,5 @@ const run=(s)=>vm.runInContext(s,context);
  assert.throws(()=>run('normalize({...defaults,fg:"oops"})'));
  assert.throws(()=>run('normalize({...defaults,rotate:4})'));
  assert.equal(run('normalize({...defaults,text:"a".repeat(100)}).text.length'),40);
- console.log('PASS: 9 canvas scenes, validation, text, sliders, pause, import/export, simulated device connection, POST token, error/offline handling.');
+ console.log('PASS: 14 canvas scenes, validation, text, sliders, pause, import/export, simulated device connection, POST token, error/offline handling.');
 })().catch(e=>{console.error(e);process.exit(1)})

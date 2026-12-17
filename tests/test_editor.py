@@ -3,7 +3,7 @@ from pathlib import Path
 import json, tempfile, os
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
-HTML=(ROOT/'docs/index.html').read_text()
+HTML=(ROOT/'docs/index.html').read_text(encoding='utf-8')
 DEFAULT={"v":1,"scene":"stars","text":"HOLA","fg":"#fff0a5","bg":"#141331","speed":5,"brightness":40,"size":2,"motion":"scroll","rotate":0}
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_PATH"), args=["--no-sandbox"])
@@ -12,9 +12,9 @@ with sync_playwright() as p:
     page.on("pageerror",lambda err:errors.append(str(err)))
     page.route("https://cyberclip.example/**", lambda route: route.fulfill(status=200,content_type="text/html",body=HTML))
     page.goto("https://cyberclip.example/")
-    assert page.locator(".tile").count()==9
+    assert page.locator(".tile").count()==14
     assert page.locator("#apply").is_disabled()
-    for i in range(9):
+    for i in range(14):
         page.locator(".tile").nth(i).click()
         assert page.locator(".tile.selected").count()==1
     page.locator("#message").fill("¡Hola corazón!");page.locator("#message").blur()
@@ -23,7 +23,7 @@ with sync_playwright() as p:
     page.locator("#pause").click();assert page.locator("#pause").inner_text()=="Continuar"
     with page.expect_download() as event: page.locator("#export").click()
     download=event.value
-    data=json.loads(Path(download.path()).read_text())
+    data=json.loads(Path(download.path()).read_text(encoding='utf-8'))
     assert data["speed"]==8 and data["size"]==3 and data["scene"]=="text"
     with tempfile.TemporaryDirectory() as td:
         path=Path(td)/"saved.json";path.write_text(json.dumps(DEFAULT))
@@ -55,5 +55,5 @@ with sync_playwright() as p:
     page.locator(".tile").first.click()
     page.screenshot(path=str(Path(tempfile.gettempdir())/"cyberclip-desktop.png"),full_page=True)
     assert not errors,errors
-    print("PASS: 9 presets, selection, text conversion, sliders, pause, JSON export/import, invalid import, mobile overflow, canvas render, simulated Wi-Fi load/apply and token, desktop render")
+    print("PASS: 14 presets, selection, text conversion, sliders, pause, JSON export/import, invalid import, mobile overflow, canvas render, simulated Wi-Fi load/apply and token, desktop render")
     browser.close()
