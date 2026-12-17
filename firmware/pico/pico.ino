@@ -31,7 +31,7 @@ void pollSerial(){
   while(Serial2.available()){
     char c=Serial2.read();
     if(c=='\n'){if(!lineOverflow&&line.length())handleLine();line="";lineOverflow=false;}
-    else if(c!='\r'&&!lineOverflow){if(line.length()>=768){line="";lineOverflow=true;}else line+=c;}
+    else if(c!='\r'&&!lineOverflow){if(line.length()>=ClipBoard::maxPacket){line="";lineOverflow=true;}else line+=c;}
   }
 }
 void star(int x,int y,int r,uint16_t fg){frame.fillRect(x-1,y-r,3,r*2+1,fg);frame.fillRect(x-r,y-1,r*2+1,3,fg);}
@@ -101,8 +101,8 @@ void setup(){
     delay(50);
   }
   // UART1 / Serial2, on-board connection to ESP32-C3. No external wires.
-  Serial2.setTX(8);Serial2.setRX(9);Serial2.setFIFOSize(1024);Serial2.begin(38400);
-  line.reserve(768);began=millis();ready();
+  Serial2.setTX(ClipBoard::picoTx);Serial2.setRX(ClipBoard::picoRx);Serial2.setFIFOSize(1024);Serial2.begin(ClipBoard::baud);
+  line.reserve(ClipBoard::maxPacket);began=millis();ready();
 }
 void loop(){
   if(!frame.getBuffer()){delay(100);return;}
@@ -114,8 +114,9 @@ void loop(){
   if(last2&&!p2)b2=now;
   if(!last2&&p2&&now-b2>=35){
     if(now-b2>=800){
-      const char* scenes[]={"gothic","hearts","stars","matrix","glitch","butterfly","waves","pixel","text","pink","bats","moon","sakura","retro"};
-      for(int i=0;i<14;i++)if(active.scene==scenes[i]){active.scene=scenes[(i+1)%14];break;}
+      for(size_t i=0;i<sceneCount;i++){
+        if(active.scene==clipScenes[i]){active.scene=clipScenes[(i+1)%sceneCount];break;}
+      }
     }
     began=now;
   }

@@ -30,15 +30,21 @@ const test=`
  await loadDevice();check(!connected,'bad status');
  status.displayReady=true;await loadDevice();check(connected,'connect');
  await $('apply').onclick();check(posted.headers['X-Clip-Token']==='demo'&&JSON.parse(posted.body).eco===1,'post');
+ for(const tile of tiles){
+   tile.click();await $('apply').onclick();
+   check(JSON.parse(posted.body).scene===cfg.scene,'scene POST');
+ }
+ window.fetch=async()=>({ok:false,json:async()=>({error:'UART'})});
+ await $('apply').onclick();check($('feedback').textContent.includes('UART'),'missing ACK');
  window.fetch=async()=>{throw Error('offline')};await loadDevice();check(!connected,'lost');
  parent.document.body.textContent='PASS '+innerWidth+' '+frames.size;
 })().catch(e=>parent.document.body.textContent='FAIL '+e.stack);
 `;
 fs.mkdirSync('build',{recursive:true});
-for(const width of [390,1280]){
+for(const width of [320,360,390,768,1280]){
  const src=html.replace('</script>',test+'</script>').replaceAll('&','&amp;').replaceAll('"','&quot;');
  fs.writeFileSync('build/check.html','<!doctype html><body><iframe style="border:none" width="'+width+'" height="844" srcdoc="'+src+'"></iframe>');
- const args=['--headless','--disable-gpu','--disable-background-networking','--user-data-dir='+fs.mkdtempSync(path.resolve('build/profile-')),'--window-size='+width+',900','--virtual-time-budget=3000','--dump-dom',require('node:url').pathToFileURL(path.resolve('build/check.html')).href];
+ const args=['--headless','--disable-gpu','--disable-background-networking','--user-data-dir='+fs.mkdtempSync(path.resolve('build/profile-')),'--window-size='+width+',900','--virtual-time-budget=12000','--dump-dom',require('node:url').pathToFileURL(path.resolve('build/check.html')).href];
  if(process.env.ISOLATED_TEST)args.unshift('--no-sandbox');
  const r=spawnSync(process.env.CHROMIUM_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',args,{encoding:'utf8',timeout:35000});
  const result=r.stdout?.match(/<body>(PASS|FAIL)[^<]+/)?.[0];

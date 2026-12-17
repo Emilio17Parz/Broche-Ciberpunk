@@ -11,6 +11,7 @@ jobs:
         with:
           node-version: 24.22.1
       - run: node scripts/sync.cjs && git diff --exit-code
+      - run: node tests/contract.cjs
       - run: node tests/browser.cjs
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome
