@@ -57,3 +57,9 @@ Esta sección actualiza el diagnóstico inicial. Las dos rutas proporcionadas co
 La orientación B expuso 303A:1001, USB Serial/JTAG de Espressif en COM10. Windows indicó dispositivo iniciado con usbser.inf, pero esptool 5.3.1 y .NET fallaron al configurar el puerto con error 31. El chip exacto, flash y seguridad quedan pendientes de lectura. Sin respaldo ni escritura en la placa. La red sigue denegando acceso de la terminal a GitHub y Arduino. No se publicó nada.
 
 scripts/package-c3.ps1 generó el candidato local en build/candidate-c3. App de 1050032 bytes, bootloader de 18688, tabla de particiones de 3072 y boot_app0 de 8192. Image-info validó aplicación y bootloader. Comprobar los parámetros contra la unidad antes de programar. Se repitió node tests/contract.cjs con resultado satisfactorio.
+
+## Cuarta sesión · reintento y relevo
+
+Windows sigue enumerando COM10 con usbser.inf. Esptool 5.3.1 devolvió error Win32 31 al configurar el puerto y 4.5.1 tampoco consiguió abrirlo. No hay respaldo ni escritura. scripts/backup-c3.ps1 busca un único puerto serie 303A:1001, requiere identificación ESP32-C3 y 4 MB, consulta seguridad, lee la memoria y verifica el archivo. Solo se comprobó la ruta de fallo al abrir el puerto. El proceso puede reiniciar el dispositivo. No compartir build/private-backups.
+
+Arduino CLI no pudo descargar los índices. Git y gh tampoco alcanzaron GitHub. El script local de Pico y la nueva tarea de CI fijan Philhower 6.5.0, ArduinoJson 7.4.3, BusIO 1.17.4, GFX 1.12.6 y ST7735/ST7789 1.11.0 como versiones candidatas. El workflow de firmware intenta compilar ambos chips de forma independiente sin cargar la placa. Pendiente de ejecución. Pasaron de nuevo node tests/contract.cjs y las 14 escenas a 320, 360, 390, 768 y 1280 px en Chrome con API simulada.
