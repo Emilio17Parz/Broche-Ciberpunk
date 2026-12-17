@@ -73,9 +73,6 @@ void showWifi(){
   lcd.setCursor(4,56);lcd.print("Clave:");lcd.setCursor(4,78);lcd.print(st.pass);
   lcd.setCursor(4,110);lcd.print("192.168.4.1");
 }
-void star(int x,int y,int r,uint16_t fg){frame.fillRect(x-1,y-r,3,r*2+1,fg);frame.fillRect(x-r,y-1,r*2+1,3,fg);}
-void heart(int x,int y,int s,uint16_t fg){frame.fillCircle(x-s/2,y-s/2,s/2,fg);frame.fillCircle(x+s/2,y-s/2,s/2,fg);frame.fillTriangle(x-s,y,x+s,y,x,y+s*2,fg);}
-void skull(int x,int y,uint16_t fg,uint16_t bg){frame.fillCircle(x,y,19,fg);frame.fillRect(x-11,y+10,22,11,fg);frame.fillCircle(x-7,y-2,4,bg);frame.fillCircle(x+7,y-2,4,bg);frame.fillRect(x-1,y+6,3,4,bg);for(int a=-6;a<=6;a+=6)frame.fillRect(x+a,y+16,2,5,bg);uint16_t bow=0xf9f1;frame.fillTriangle(x+9,y-17,x-3,y-29,x+10,y-25,bow);frame.fillTriangle(x+9,y-17,x+24,y-29,x+24,y-13,bow);}
 // ASCII-art scenes draw on a 40 x 16 grid of 6 x 8 px cells.
 constexpr int GW=40,GH=16;
 const char ramp[]=" .:-=+*#%@";
@@ -93,7 +90,7 @@ void buildGlyphs(){
   for(int c=32;c<127;c++){g.fillScreen(0);g.drawChar(0,0,c,1,0,1);for(int x=0;x<5;x++){uint8_t b=0;for(int y=0;y<8;y++)if(g.getPixel(x,y))b|=1<<y;glyph[c-32][x]=b;}}
 }
 void cell(int cx,int cy,char c,uint16_t col){
-  if(c<=32||c>126)return;
+  if(c<=32||c>126||cx<0||cx>=GW||cy<0||cy>=GH)return;
   uint16_t *p=frame.getBuffer()+(3+cy*8)*W+cx*6;
   for(int x=0;x<5;x++)for(uint8_t b=glyph[c-32][x],y=0;b;b>>=1,y++)if(b&1)p[y*W+x]=col;
 }
@@ -150,6 +147,128 @@ void matrixRain(float t,uint16_t fg,uint16_t bg){
     }
   }
 }
+// Classic scenes redrawn as animated ASCII art (same grid as donut/fire/plasma). Mirrored in docs/index.html.
+uint32_t hash2(uint32_t a,uint32_t b){uint32_t x=a*374761393u+b*668265263u;x=(x^(x>>13))*1274126177u;return x^(x>>16);}
+float pmod(float a,float m){a=fmodf(a,m);return a<0?a+m:a;}
+void sprite(int cx,int cy,const char *const *rows,int n,uint16_t col){for(int r=0;r<n;r++)for(int c=0;rows[r][c];c++)cell(cx+c,cy+r,rows[r][c],col);}
+const uint16_t accent=0xf9f1;
+void twinkles(float t,uint16_t fg,int n,int skipFrom,int skipTo){
+  for(int i=0;i<n;i++){
+    int x=hash2(i,1)%GW,y=hash2(i,2)%GH;if(x>=skipFrom&&x<=skipTo)continue;
+    int l=constrain(int(1.5f+1.5f*sinf(t*2+i*1.3f)),0,2);
+    cell(x,y,".+*"[l],mix(0xffff,fg,70+l*60));
+  }
+}
+void gothicScene(float t,uint16_t fg,uint16_t bg){
+  static const char *const skull[]={"  .-===-.  "," /       \\ ","| (@) (@) |","|    A    |"," \\ ||||| / ","  '-----'  "};
+  static const char *const bow[]={">o<"};
+  twinkles(t,fg,14,12,27);
+  int y=3+int(roundf(sinf(t*2)));
+  sprite(14,y,skull,6,fg);
+  uint16_t eye=mix(0xffff,fg,int(128+127*sinf(t*3)));cell(17,y+2,'@',eye);cell(21,y+2,'@',eye);
+  sprite(22,y-1,bow,1,accent);
+}
+void heartsScene(float t,uint16_t fg,uint16_t bg){
+  static const char *const big[]={" @@ @@ ","@@@@@@@"," @@@@@ ","  @@@  ","   @   "};
+  static const char *const small[]={"# #","###"," # "};
+  for(int pass=0;pass<2;pass++)for(int i=0;i<8;i++){
+    bool near=i%3==0;if(near!=(pass==1))continue;
+    int y=GH-int(pmod(t*(near?3.f:2.f)+i*4.3f,GH+(near?7:5)));
+    int x=int(pmod(i*9.7f,GW-7))+int(roundf(sinf(t*1.5f+i)*1.5f));
+    if(near)sprite(x,y,big,5,fg);else sprite(x,y,small,3,mix(fg,bg,150));
+  }
+}
+void starsScene(float t,uint16_t fg,uint16_t bg){
+  for(int i=0;i<36;i++){
+    int layer=i%3,x=int(pmod(float(hash2(i,7)%GW)-t*(1.5f+layer*2.5f),GW)),y=hash2(i,8)%GH;
+    bool tw=sinf(t*3+i*2.1f)>.85f;
+    cell(x,y,tw?'*':".+*"[layer],tw?mix(0xffff,fg,200):mix(fg,bg,110+layer*70));
+  }
+  float p=pmod(t*.5f,4);
+  if(p<1){int x=int(p*50)-5,y=2+int(p*6);for(int k=0;k<5;k++)cell(x-k,y,k?'-':'*',mix(0xffff,fg,230-k*45));}
+}
+void glitchScene(float t,uint16_t fg,uint16_t bg,uint16_t acc){
+  static const char noise[]="#%@=+*/\\|<>[]{}01";
+  int b=int(t*8);
+  for(int y=0;y<GH;y++){
+    uint32_t h=hash2(y,b);int shift=(h>>3)%5==0?int(h%7)-3:0;
+    for(int k=0;k<3;k++){
+      uint32_t g=hash2(y*3+k,b+1000);if(g%3)continue;
+      int x0=g%GW,len=3+(g>>8)%12;uint16_t col=(g>>16)%4==0?acc:fg;
+      for(int x=x0;x<x0+len;x++)cell(x+shift,y,noise[hash2(x,y+b)%17],col);
+    }
+  }
+  if(hash2(99,b)%4==0){int y=hash2(98,b)%GH;for(int x=0;x<GW;x++)cell(x,y,'-',mix(0xffff,fg,180));}
+}
+void butterflyScene(float t,uint16_t fg,uint16_t bg){
+  static const char *const open[]={"\\\\ //"," (o) ","// \\\\"};
+  static const char *const shut[]={" | | "," (o) "," | | "};
+  for(int i=0;i<4;i++){
+    int x=int(roundf(17.5f+15*sinf(t*.7f+i*1.6f))),y=int(roundf(5.5f+5*sinf(t*1.1f+i*2.3f)));
+    sprite(x,y,int(t*6+i)%2?open:shut,3,mix(fg,bg,255-i*35));
+  }
+}
+void wavesScene(float t,uint16_t fg,uint16_t bg){
+  for(int x=0;x<GW;x++){
+    float h=7+2.2f*sinf(x*.3f+t*1.6f)+1.1f*sinf(x*.13f-t*.9f);
+    for(int y=0;y<GH;y++){
+      float d=y-h;if(d<-.5f)continue;
+      if(d<.5f)cell(x,y,'~',mix(0xffff,fg,170));
+      else cell(x,y,d<2.5f?'=':d<5?'-':'.',mix(fg,bg,230-int(d*18)));
+    }
+    if(sinf(x*1.7f+t*4)>.93f)cell(x,int(h)-1,'^',mix(0xffff,fg,220));
+  }
+}
+void pixelScene(float t,uint16_t fg,uint16_t bg){
+  static const char bits[]="#%@&*+o";
+  for(int i=0;i<40;i++){
+    int x=int(pmod(i*7.3f+t*(2+i%5),GW)),y=int(pmod(i*3.1f+t*(1.5f+i%4),GH));
+    cell(x,y,bits[(i+int(t*4))%7],i%4==0?mix(0xffff,fg,170):i%4==1?mix(fg,bg,140):fg);
+  }
+}
+void batsScene(float t,uint16_t fg,uint16_t bg){
+  static const char *const up[]={"/\\^v^/\\"};
+  static const char *const down[]={"\\/^v^\\/"};
+  static const char *const moon[]={" .-. ","(   )"," '-' "};
+  sprite(33,1,moon,3,mix(0xffff,fg,90));
+  for(int i=0;i<6;i++){
+    int x=int(pmod(t*(3+i%3*1.5f)+i*9,GW+8))-4,y=2+int(i*2.2f+sinf(t*2+i)*1.5f);
+    sprite(x,y,int(t*5+i)%2?up:down,1,mix(fg,bg,255-(i%3)*50));
+  }
+}
+void moonScene(float t,uint16_t fg,uint16_t bg){
+  twinkles(t,fg,16,11,29);
+  float glow=.9f+.1f*sinf(t);
+  for(int y=0;y<GH;y++)for(int x=10;x<30;x++){
+    float px=(x-19.5f)*6,py=(y-7)*8,d=sqrtf(px*px+py*py);
+    if(d>46)continue;
+    float dx=px-14,dy=py+10;if(sqrtf(dx*dx+dy*dy)<40)continue;
+    asciiLevel(x,y,glow*(.45f+.55f*(1-d/46)),fg,bg);
+  }
+}
+void sakuraScene(float t,uint16_t fg,uint16_t bg){
+  for(int x=0;x<16;x++)cell(x,x/5,x%5==4?'\\':'=',mix(fg,bg,120));
+  static const int bx[]={2,6,9,13},by[]={1,2,1,3};
+  for(int k=0;k<4;k++)cell(bx[k],by[k],'@',mix(0xffff,fg,100));
+  for(int i=0;i<16;i++){
+    int x=int(pmod(i*5.3f+sinf(t+i)*2+t*1.2f,GW)),y=int(pmod(t*(1.5f+i%3*.6f)+i*2.7f,GH));
+    cell(x,y,"*o*."[(int(t*4)+i)%4],mix(fg,bg,255-(i%3)*50));
+  }
+}
+void retroScene(float t,uint16_t fg,uint16_t bg){
+  static const char *const cloud[]={"~~~~"};
+  static const char *const hero[]={" o ","/|\\"};
+  for(int k=0;k<3;k++)sprite(int(pmod(k*14-t*1.5f,GW+6))-3,1+k%2,cloud,1,mix(fg,bg,90));
+  const float speed=16.5f; // cells/s: obstacles reach the hero at the top of each jump
+  for(int x=0;x<GW;x++){cell(x,14,'=',fg);cell(x,15,(x+int(t*speed))%4?'-':'+',mix(fg,bg,120));}
+  float ph=t*3;
+  sprite(7,12-int(fmaxf(0,sinf(ph))*4+.5f),hero,2,mix(0xffff,fg,150));
+  float ox=8+(pmod(1.5708f-ph+3.1416f,6.2832f)-3.1416f)*5.5f;
+  for(float x:{ox,ox+34.56f}){cell(int(x),12,'#',accent);cell(int(x),13,'#',accent);}
+  for(int k=0;k<4;k++)cell(int(pmod(k*10-t*speed,GW)),8,'o',mix(0xffff,fg,200));
+  char sc[12];snprintf(sc,sizeof sc,"SCORE %04d",int(t*10)%10000);
+  for(int i=0;sc[i];i++)cell(29+i,0,sc[i],fg);
+}
 const GFXfont *textFont(){
   static const GFXfont *sans[]={&FreeSansBold9pt7b,&FreeSansBold12pt7b,&FreeSansBold18pt7b};
   static const GFXfont *serif[]={&FreeSerifBold9pt7b,&FreeSerifBold12pt7b,&FreeSerifBold18pt7b};
@@ -178,36 +297,22 @@ void render(){
   uint16_t fg=rgb565(active.fg),bg=rgb565(active.bg);frame.fillScreen(bg);
   const String &s=active.scene;
   if(active.layout=="text"){}
-  else if(s=="gothic"){skull(120,43+int(sinf(t*2)*4),fg,bg);for(int i=0;i<8;i++)star(12+i*31%220,12+i*23%65,3+int(1+sinf(t+i))*2,fg);}
-  else if(s=="hearts"){for(int i=0;i<9;i++)heart(10+i*29%235,80-int(fmodf(t*18+i*19,91)),4+i%4,fg);}
-  else if(s=="stars"){for(int i=0;i<16;i++)star(int(fmodf(i*47+t*12,240)),10+i*23%74,2+int(1+sinf(t*2+i))*2,fg);}
+  else if(s=="gothic")gothicScene(t,fg,bg);
+  else if(s=="hearts")heartsScene(t,fg,bg);
+  else if(s=="stars")starsScene(t,fg,bg);
   else if(s=="matrix")matrixRain(t,fg,bg);
   else if(s=="donut")donut(t,fg,bg);
   else if(s=="fire")fire(t,fg,bg);
   else if(s=="plasma")plasma(t,fg,bg);
-  else if(s=="glitch"||s=="pink"){for(int i=0;i<12;i++)frame.fillRect((i*61+int(t*35)*(i+1))%240,5+i*6,12+i*5,2+i%4,i%3==0?(s=="pink"?0xffff:0xf9f1):fg);}
-  else if(s=="butterfly"){for(int i=0;i<5;i++){int x=27+i*46,y=40+int(sinf(t*2+i)*19),w=7+int(fabsf(sinf(t*5+i))*11);frame.fillTriangle(x,y,x-w*2,y-12,x-w,y+10,fg);frame.fillTriangle(x,y,x+w*2,y-12,x+w,y+10,fg);frame.fillRect(x-1,y-8,2,20,bg);}}
-  else if(s=="waves"){for(int i=0;i<4;i++)for(int x=0;x<238;x+=2){int y=39+i*9+int(sinf(x*.055f+t*2+i)*15);frame.drawLine(x,y,x+2,39+i*9+int(sinf((x+2)*.055f+t*2+i)*15),fg);}}
-  else if(s=="pixel"){for(int i=0;i<22;i++)frame.fillRect(int(fmodf(i*37+t*14,240)),5+i*21%75,3+(i%5)*2,3+(i%5)*2,fg);}
-  else if(s=="moon"){
-    frame.fillCircle(119,44,32,fg);frame.fillCircle(132,36,28,bg);
-    for(int i=0;i<7;i++)star(19+i*33,20+i*17%54,3+int(2*sinf(t+i)),fg);
-  }else if(s=="bats"){
-    for(int i=0;i<5;i++){
-      int x=25+i*47,y=40+int(14*sinf(t+i)),dy=int(13*sinf(4*t+i));
-      frame.fillCircle(x,y,5,fg);
-      for(int d:{-1,1})frame.fillTriangle(x,y,x+d*19,y+dy,x+d*9,y+7,fg);
-    }
-  }else if(s=="sakura"){
-    for(int i=0;i<12;i++){
-      int x=14+i*41%212,y=int(fmodf(t*14+i*23,90));
-      for(int k=0;k<5;k++)frame.fillCircle(x+int(5*cosf(k*1.257f+t)),y+int(5*sinf(k*1.257f+t)),3,fg);
-    }
-  }else if(s=="retro"){
-    int x=10+int(fmodf(t*40,210));
-    frame.fillRect(x,61-int(28*fabsf(sinf(t*3))),12,12,fg);
-    for(int i=0;i<12;i++)frame.fillRect(i*20,76,16,4,fg);
-  }
+  else if(s=="glitch")glitchScene(t,fg,bg,accent);
+  else if(s=="pink")glitchScene(t,fg,bg,0xffff);
+  else if(s=="butterfly")butterflyScene(t,fg,bg);
+  else if(s=="waves")wavesScene(t,fg,bg);
+  else if(s=="pixel")pixelScene(t,fg,bg);
+  else if(s=="bats")batsScene(t,fg,bg);
+  else if(s=="moon")moonScene(t,fg,bg);
+  else if(s=="sakura")sakuraScene(t,fg,bg);
+  else if(s=="retro")retroScene(t,fg,bg);
   if(active.border)frame.drawRect(0,0,W,H,fg);
   if(active.layout!="anim")drawText(t,fg);
   // Rotate in the display driver; canvas dimensions remain landscape.

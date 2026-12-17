@@ -96,3 +96,10 @@ Todo lo siguiente se midió en la placa real, alimentada solo por USB y fuera de
 - Tiempo de cuadro en placa, enviando cada configuración por Wi-Fi real (periodo de 33 ms): escenas clásicas entre 19,8 y 22,1 ms (ondas 28,9), Matrix 21,5, fuego 23,6, plasma 28,2 y dona 33,0–34,0 ms. Unos 30 fps (antes ~15); la dona, unos 29. Las ASCII se optimizaron con glifos precalculados escritos en el búfer, una tabla de senos y trigonometría precalculada en la dona (antes 55, 44 y 37 ms).
 - Las 4 combinaciones de layout (anim/text) × fuente (sans/serif) × tamaño (1/3) respondieron 200 con telemetría correcta. Tras el barrido se restauró la configuración del usuario.
 - Pruebas: `node tests/contract.cjs` y `node tests/browser.cjs` (17 escenas, 320–1280 px, selectores nuevos, configuración heredada y POST con fuente) pasan. La vista previa web se revisó con capturas de Chrome. La revisión visual en la pantalla física de las escenas y fuentes nuevas depende del usuario.
+
+### Escenas clásicas en ASCII (a petición del usuario, tras aprobar en su celular las escenas ASCII nuevas)
+
+- Las 13 escenas geométricas se rehicieron como arte ASCII animado con sprites y campos de densidad en la misma rejilla, y el editor web las reproduce con la misma lógica. `cell()` recorta en los bordes de la rejilla, porque los sprites pueden salirse.
+- Cada preset trae su composición: Gothic Pop con texto, «Solo texto» solo con texto y el resto solo animación. El usuario puede cambiarla.
+- Medido en placa por Wi-Fi real: las escenas clásicas tardan entre 19,7 y 23,8 ms por cuadro (unos 30 fps); la configuración del usuario se restauró.
+- Pasan `contract.cjs` (que ahora también compila el script del editor; esta vez detectó barras invertidas perdidas al generar el código) y `browser.cjs` en 5 anchos. La vista previa de las 17 escenas se revisó con capturas de Chrome. Falta que el usuario revise la pantalla física.

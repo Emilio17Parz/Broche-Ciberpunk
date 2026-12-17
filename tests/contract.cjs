@@ -7,6 +7,7 @@ assert.equal(web,read('CyberClip-Studio-editor.html'));
 const gz=read('firmware/pico/web_page.h').match(/WEB_PAGE_GZ\[\] = \{([\d,]+)\}/)[1].split(',').map(Number);
 assert.equal(require('node:zlib').gunzipSync(Buffer.from(gz)).toString('utf8'),web);
 assert.equal(web,read('firmware/esp32/web_page.h').split('R"CYBERCLIP(')[1].split(')CYBERCLIP"')[0]);
+new Function(web.slice(web.indexOf('<script>')+8,web.indexOf('</script>'))); // editor script must parse
 const scenes=[...web.matchAll(/^\{id:'(\w+)'/gm)].map(m=>m[1]);
 assert.equal(new Set(scenes).size,17);
 assert.deepEqual(scenes.sort(),JSON.parse('['+config.match(/clipScenes\[\]=\{([^}]+)\}/)[1]+']').sort());
