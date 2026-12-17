@@ -112,3 +112,12 @@ Todo lo siguiente se midió en la placa real, alimentada solo por USB y fuera de
 - Nueva medición en placa por Wi-Fi real: calavera 23,6 ms, corazones 25,5, estrellas 22,2, mariposas 26,3, cubos 22,7, murciélagos 29,3, sakura 23,5, mar 36,4, luna 36,5; el resto entre 19,9 y 33,8 ms. La memoria libre bajó de 174 KB a 156 KB. Se probó la configuración heredada (200) y una fuente inválida (400), y la configuración del usuario se restauró.
 - Se corrigió un error que solo afectaba a la vista previa web: `mix()` devolvía `rgb()` y `rgb()` solo lee `#hex`, así que los colores mezclados dos veces salían negros. `contract.cjs` ahora lo comprueba, igual que el vaciado de la arena al cambiar de escena.
 - Revisado en capturas 2× de dos momentos de la animación. Falta que el usuario revise la pantalla física.
+
+### Mini reproductor por Bluetooth (iPhone, Apple Media Service): prueba de viabilidad
+
+- El ESP-AT de fábrica del C3 (2.3.0.0, MINI-1) trae comandos BLE de servidor, cliente GATT y seguridad (`AT+CMD?`).
+- En rol cliente (`AT+BLEINIT=1`) no puede anunciarse (`AT+BLEADVPARAM`/`AT+BLEADVSTART` devuelven ERROR). En rol servidor (`=2`) sí se anuncia con la solicitud del servicio AMS.
+- Con el iPhone del usuario: «CyberClip» apareció en Ajustes > Bluetooth, se conectó y se enlazó con bonding (`+BLEAUTHCMPL:0,0`), en dos intentos y con el AP Wi-Fi funcionando a la vez.
+- Bloqueo: estando conectado y enlazado, `AT+BLEGATTCPRIMSRV=0` respondió ERROR en los 7 intentos, el último 20 s después del enlace. Este firmware no permite leer servicios del iPhone en rol servidor. La documentación de 2.3.0.0 sugiere lo contrario, pero en la placa no funciona. Sin eso no se puede leer AMS (título, artista, estado).
+- Conclusión: mostrar la canción requiere un firmware propio en el C3 (cliente AMS con NimBLE más el enlace UART al RP2040), y grabarlo exige recuperar el USB del C3 (otro cable o reparación). No se intentó una OTA a ciegas: no hay respaldo del C3 ni vía de recuperación si falla.
+- Después se volvió a grabar el firmware principal del RP2040: telemetría a 24 ms por cuadro y Wi-Fi activo. La configuración y las credenciales del AP siguen intactas (sector leído).
