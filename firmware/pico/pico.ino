@@ -55,20 +55,37 @@ void render(){
   int y=(s=="text"?68:109)-4*active.size;
   if(active.motion!="blink"||int(t/2)%2==0){frame.setCursor(x,y);frame.print(active.text);}
   // Rotate in the display driver; canvas dimensions remain landscape.
-  lcd.setRotation(active.rotate?3:1);
+  static int orientation=1;
+  int desired=active.rotate?3:1;
+  if(orientation!=desired){orientation=desired;lcd.setRotation(orientation);}
   lcd.drawRGBBitmap(0,0,frame.getBuffer(),W,H);
+}
+void testPanel(){
+  const uint16_t bars[]={0xf800,0x07e0,0x001f,0xffff,0x0000};
+  for(int i=0;i<5;i++)lcd.fillRect(i*48,0,48,H,bars[i]);
+  lcd.drawRect(0,0,W,H,0xffff);
+  lcd.setTextColor(0xffff,0);lcd.setCursor(3,3);lcd.print("TOP L");
+  lcd.setCursor(202,124);lcd.print("BOT R");
 }
 void setup(){
   pinMode(LCD_PWR,OUTPUT);digitalWrite(LCD_PWR,HIGH);pinMode(LCD_BL,OUTPUT);analogWriteRange(255);
   pinMode(BTN1,INPUT_PULLUP);pinMode(BTN2,INPUT_PULLUP);
+  SPI.setRX(NOPIN); // GP4 is backlight, never SPI MISO.
   SPI.setSCK(2);SPI.setTX(3);SPI.begin();
   lcd.init(135,240);lcd.setRotation(1);lcd.fillScreen(ST77XX_BLACK);brightness();
   Serial.begin(115200);
+  if(!frame.getBuffer()){lcd.fillScreen(0xf800);return;}
+  if(!digitalRead(BTN1)){
+    testPanel();
+    while(!digitalRead(BTN1))delay(10);
+    delay(50);
+  }
   // UART1 / Serial2, on-board connection to ESP32-C3. No external wires.
-  Serial2.setTX(8);Serial2.setRX(9);Serial2.begin(38400);
+  Serial2.setTX(8);Serial2.setRX(9);Serial2.setFIFOSize(1024);Serial2.begin(38400);
   line.reserve(768);began=millis();ready();
 }
 void loop(){
+  if(!frame.getBuffer()){delay(100);return;}
   pollSerial();uint32_t now=millis();
   if(!paired&&now-lastReady>1500){lastReady=now;ready();}
   static bool last1=true,last2=true;static uint32_t b1=0,b2=0;
@@ -77,5 +94,7 @@ void loop(){
   if(last2&&!p2&&now-b2>250){b2=now; // Reboot animation phase without changing persisted settings.
     began=now;}
   last1=p1;last2=p2;
-  if(screenOn&&now-lastFrame>=66){lastFrame=now;render();}
+  if(screenOn&&now-lastFrame>=66){lastFrame=now;uint32_t start=micros();render();
+    static uint32_t report=0;
+    if(Serial && now-report>=5000){report=now;Serial.printf("frame_us=%lu heap=%lu\n",(unsigned long)(micros()-start),(unsigned long)rp2040.getFreeHeap());}}
 }

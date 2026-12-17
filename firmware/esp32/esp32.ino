@@ -10,39 +10,40 @@
 WebServer server(80);
 Preferences prefs;
 ClipConfig current;
-HardwareSerial link(1);
+HardwareSerial picoUart(1);
 String line,token,apName,apPass;
 bool lineOverflow=false,displayReady=false;
-uint32_t nextID=1,ackID=0,lastSync=0,lastAck=0;bool ackOK=false,needSync=true;
-void printLine(JsonDocument &j){serializeJson(j,link);link.print('\n');}
+uint32_t nextID=1,ackID=0,lastSync=0,lastAck=0;uint32_t waitingID=0,roundTrip=0;bool ackOK=false,needSync=true;
+void printLine(JsonDocument &j){serializeJson(j,picoUart);picoUart.print('\n');}
 void pollLink(){
-  while(link.available()){
-    char c=link.read();
+  while(picoUart.available()){
+    char c=picoUart.read();
     if(c=='\n'){if(!lineOverflow&&line.length()){
       JsonDocument j;if(!deserializeJson(j,line)){
         if(j["type"]=="ready"){needSync=true;displayReady=false;}
-        else if(j["type"]=="alive"){lastAck=millis();displayReady=true;}
-        else if(j["type"]=="ack"&&j["id"].is<uint32_t>()){ackID=j["id"].as<uint32_t>();ackOK=j["ok"]==true;if(ackOK){lastAck=millis();displayReady=true;}}
+        else if(j["type"]=="alive"&&displayReady&&!needSync){lastAck=millis();displayReady=true;}
+        else if(j["type"]=="ack"&&waitingID&&j["id"].is<uint32_t>()&&j["id"]==waitingID){ackID=j["id"].as<uint32_t>();ackOK=j["ok"]==true;if(ackOK){lastAck=millis();displayReady=true;}}
       }}
       line="";lineOverflow=false;
     }else if(c!='\r'&&!lineOverflow){if(line.length()>=768){line="";lineOverflow=true;}else line+=c;}
   }
 }
 bool sendConfig(const ClipConfig &c){
-  uint32_t id=nextID++;if(nextID==0)nextID=1;ackID=0;ackOK=false;
+  uint32_t id=nextID++;if(nextID==0)nextID=1;waitingID=id;ackID=0;ackOK=false;
   JsonDocument j;j["type"]="config";j["id"]=id;putConfig(j["config"].to<JsonObject>(),c);printLine(j);
-  uint32_t began=millis();while(millis()-began<900){pollLink();if(ackID==id)return ackOK;delay(2);}displayReady=false;return false;
+  uint32_t began=millis();while(millis()-began<900){pollLink();if(ackID==id){roundTrip=millis()-began;waitingID=0;return ackOK;}delay(2);}waitingID=0;displayReady=false;return false;
 }
 String randomHex(uint8_t count){const char* chars="0123456789abcdef";String s;s.reserve(count);for(int i=0;i<count;i++)s+=chars[esp_random()&15];return s;}
 void sendJSON(int code,JsonDocument &j){String s;serializeJson(j,s);server.sendHeader("Cache-Control","no-store");server.send(code,"application/json",s);}
 void errorJSON(int status,const char* error){JsonDocument j;j["ok"]=false;j["error"]=error;sendJSON(status,j);}
 bool sameOrigin(){
   String origin=server.header("Origin");
+  if(server.hostHeader()!="192.168.4.1"&&server.hostHeader()!="cyberclip.local")return false;
   return origin.isEmpty()||origin=="http://192.168.4.1"||origin=="http://cyberclip.local";
 }
-void handleStatus(){JsonDocument j;j["token"]=token;j["displayReady"]=displayReady;j["device"]="T-PicoC3";putConfig(j["config"].to<JsonObject>(),current);sendJSON(200,j);}
+void handleStatus(){JsonDocument j;j["token"]=token;j["displayReady"]=displayReady&&!needSync;j["uartMs"]=roundTrip;j["heap"]=ESP.getFreeHeap();j["device"]="T-PicoC3";putConfig(j["config"].to<JsonObject>(),current);sendJSON(200,j);}
 void handleConfig(){
-  if(!sameOrigin()||server.header("X-Clip-Token")!=token){errorJSON(403,"Acceso no autorizado");return;}
+  if(token.length()!=32||!sameOrigin()||server.header("X-Clip-Token")!=token){errorJSON(403,"Acceso no autorizado");return;}
   String type=server.header("Content-Type");if(!type.startsWith("application/json")){errorJSON(415,"Se requiere JSON");return;}
   String body=server.arg("plain");if(body.length()>768){errorJSON(413,"Configuracion demasiado grande");return;}
   JsonDocument j;ClipConfig desired;if(deserializeJson(j,body)||!parseConfig(j.as<JsonVariantConst>(),desired)){errorJSON(400,"Configuracion invalida");return;}
@@ -53,12 +54,15 @@ void handleConfig(){
 void setup(){
   Serial.begin(115200);
   // UART1 with wired-in RX/TX pins, see LilyGO issue #14.
-  link.begin(38400,SERIAL_8N1,6,7);line.reserve(768);
-  prefs.begin("cyberclip",false);String raw=prefs.getString("config","");JsonDocument j;if(!deserializeJson(j,raw))parseConfig(j.as<JsonVariantConst>(),current);
-  apPass=prefs.getString("apPass","");if(apPass.length()<8){apPass=randomHex(12);prefs.putString("apPass",apPass);}
+  picoUart.begin(38400,SERIAL_8N1,6,7);line.reserve(768);
+  if(!prefs.begin("cyberclip",false)){Serial.println("Error NVS");return;}
+  String raw=prefs.getString("config","");JsonDocument j;if(!deserializeJson(j,raw))parseConfig(j.as<JsonVariantConst>(),current);
+  apPass=prefs.getString("apPass","");if(apPass.length()<8){apPass=randomHex(12);if(!prefs.putString("apPass",apPass))return;}
   uint64_t mac=ESP.getEfuseMac();char suffix[7];snprintf(suffix,sizeof(suffix),"%06X",(unsigned int)(mac&0xffffff));apName=String("CyberClip-")+suffix;
+  WiFi.mode(WIFI_AP);
   token=randomHex(32);
-  WiFi.mode(WIFI_AP);bool started=WiFi.softAP(apName.c_str(),apPass.c_str(),1,0,2);
+  if(apPass.length()<8||token.length()!=32)return;
+  bool started=WiFi.softAP(apName.c_str(),apPass.c_str(),1,0,2);
   Serial.println();Serial.println(started?"CyberClip AP listo":"Error Wi-Fi AP");Serial.println(apName);Serial.println(apPass);Serial.println(WiFi.softAPIP());
   const char* headers[]={"Origin","Content-Type","X-Clip-Token"};server.collectHeaders(headers,3);
   server.on("/",HTTP_GET,[]{server.sendHeader("Cache-Control","no-store");server.send_P(200,"text/html; charset=utf-8",WEB_PAGE);});
@@ -66,9 +70,10 @@ void setup(){
   server.onNotFound([](){errorJSON(404,"No encontrado");});server.begin();
 }
 void loop(){
-  pollLink();server.handleClient();
+  pollLink();
   // Probe periodically without resetting the animation when the peer is healthy.
   if(millis()-lastAck>8000)displayReady=false;
+  server.handleClient();
   if((needSync||!displayReady)&&millis()-lastSync>1500){lastSync=millis();needSync=!sendConfig(current);}
   // Heartbeat confirms the peer without restarting an animation.
   static uint32_t heartbeat=0;
