@@ -1,21 +1,22 @@
-# CyberClip Studio — prototipo en validación USB
+# CyberClip Studio — funcionando en placa (USB, fuera del cuerpo)
 Una suite para personalizar un broche digital sin servidor externo. Destinada a la **LILYGO T-PicoC3 RP2040 + ESP32-C3**, con TFT ST7789 de 135 × 240 píxeles; no es la T-Display-S3. La etiqueta comercial «Type Y» no identifica de manera inequívoca la revisión: verifica la serigrafía y el conector de tu unidad antes de flashear o conectar una batería.
 
 ## Qué incluye
 - Editor web responsive: 14 animaciones procedurales, texto editable de hasta 40 caracteres ASCII, colores, tamaño, velocidad, brillo, orientación y movimiento.
 - Gothic Pop (tema Monster High por personalización del texto y calavera original de formas geométricas; sin logos ni imágenes oficiales), corazones, estrellas, Matrix, glitch, mariposas, ondas, pixel party, solo texto, glitch rosa, murciélagos, luna, sakura y juego retro.
 - Vista previa en Canvas (aproximada, no envío de video); exportación/importación JSON.
-- Firmware RP2040 para dibujar localmente y controlar pantalla, encendido de retroiluminación y botones.
-- Firmware C3: Wi-Fi AP protegido WPA, servidor HTTP local, API con token, persistencia NVS, UART con confirmación.
+- Firmware RP2040: dibuja las animaciones, gestiona botones y brillo, guarda la configuración en su flash y, en el segundo núcleo, controla el Wi-Fi del C3.
+- Wi-Fi AP WPA2 del ESP32-C3 con su firmware ESP-AT de fábrica, servidor HTTP local y API con token, sin reprogramar el C3.
 - Misma página en GitHub Pages y dentro de la placa (sin CDN, sin cuentas).
 - Botón GP6: encender/apagar retroiluminación. GP7 reinicia la animación al soltarlo. Mantenerlo 800 ms cambia de escena temporalmente hasta la siguiente sincronización. Apagar la pantalla **no apaga eléctricamente toda la placa**.
 
 ## Arquitectura
 ```
-Teléfono ── Wi-Fi local (AP, 2.4 GHz) ── ESP32-C3
-                                          │ UART1 38400
+Teléfono ── Wi-Fi AP WPA2 (2.4 GHz) ── ESP32-C3 (ESP-AT de fábrica)
+                                          │ UART 115200 RTS/CTS (interna)
                                           ▼
-                               RP2040 ─── SPI ─── ST7789
+                        RP2040 núcleo 1: AT + servidor HTTP + API
+                        RP2040 núcleo 0: animación ─── SPI ─── ST7789
 ```
 
 Un USB-C reversible permite programar los dos microcontroladores dependiendo de la orientación del cable. No se necesitan cables UART externos: el enlace es interno. Asignación provisional del proyecto (ver [bitácora](VALIDACION.md)) — RP2040 SPI MOSI GP3, SCK GP2, CS GP5, DC GP1, RST GP0, BL GP4, PWR_ON GP22; botones GP6/GP7; UART RP2040 TX8/RX9 y C3 TX7/RX6. El enlace inicial no utiliza RTS/CTS; si aparecen pérdidas, probar control de flujo GP10/11 y GPIO4/5 únicamente después de verificar el esquemático de la revisión y la configuración de ambos cores.
@@ -55,19 +56,16 @@ Genera las cabeceras desde la raíz cada vez que cambie el HTML o el contrato:
 node scripts/sync.cjs
 ```
 
-### RP2040 primero
-1. Desconecta la batería. Conecta USB orientado hacia Pico; verifica la identidad en Administrador de dispositivos/Arduino IDE. Si se requiere modo BOOTSEL, sigue el procedimiento BOOT + RESET del fabricante, sin puentear pines.
-2. Abre `firmware/pico/pico.ino`, selecciona Raspberry Pi Pico (core Philhower), compila primero y carga solo cuando no existan errores.
-3. Comprueba que la pantalla dibuje Gothic Pop incluso sin Wi-Fi. Verifica ambos botones y que no haya recortes.
-4. Anota revisión, puerto, versiones y cualquier anomalía de rotación/color/pines.
+### RP2040
+1. Desconecta la batería. Conecta USB orientado hacia Pico (2E8A:000A). `./scripts/usb.ps1` lo confirma.
+2. Compila con `./scripts/build-pico.ps1` (instala core y bibliotecas fijadas y genera `build/pico/pico.ino.uf2`).
+3. Respalda antes de la primera carga: entra en BOOTSEL (BOOT + RES, o abrir el puerto a 1200 baudios) y `picotool save -r 0x10000000 0x10400000 respaldo.bin`. En Windows picotool necesita WinUSB en «RP2 Boot (Interface 1)» (Zadig). No subas el respaldo.
+4. Carga con `picotool load -v -x build/pico/pico.ino.uf2` o copiando el UF2 a la unidad RPI-RP2. Mantén GP6 al encender para ver barras de color, borde y esquinas.
 
-### ESP32-C3 después
-1. Desconecta por completo y da vuelta al conector USB-C de la placa. Selecciona el puerto que se identifique como ESP32-C3 USB/JTAG/serial, no Pico.
-2. Abre `firmware/esp32/esp32.ino`, placa ESP32C3 Dev Module. Si el menú está disponible, habilita USB CDC On Boot para poder leer el monitor serie. Compila y carga.
-3. Abre el monitor serie a 115200; al arrancar imprime nombre y contraseña aleatoria persistente para la red Wi-Fi. No hagas pública la contraseña.
-4. Si no aparece por USB, **detente y revisa el procedimiento oficial y revisión**. No improvises puentes.
-5. Desde el teléfono conéctate a esa red (acepta permanecer conectado aunque no haya internet), abre http://192.168.4.1. Debe decir Broche conectado después de recibir ACK del RP2040.
-6. Elige una animación, modifica texto y pulsa Guardar en el broche. Comprueba la pantalla y reinicia sin borrar NVS para verificar persistencia.
+### Wi-Fi (ESP32-C3 con su firmware de fábrica)
+El C3 trae de fábrica ESP-AT 2.3.0.0 (MINI-1), como documenta LilyGO. El Pico lo controla por la UART interna: crea el AP WPA2 `CyberClip-xxxx` con clave aleatoria de 12 caracteres (generada en el primer arranque y guardada en el Pico) y sirve el editor comprimido y la API. **No hace falta programar el C3.**
+
+`firmware/esp32/esp32.ino` es una alternativa (servidor en el C3, protocolo JSON a 38400) que **no es compatible** con el firmware actual del Pico y no se ha cargado: en esta unidad el USB del C3 enumera pero falla en toda transferencia de control (error Win32 31 / LIBUSB_ERROR_PIPE, ver VALIDACION.md). `firmware/at-bridge` es un puente serie USB↔C3 para diagnóstico.
 
 ### Comprobaciones sin flashear
 
@@ -78,22 +76,23 @@ node scripts/sync.cjs
 
 ## 4. GitHub Pages
 
-Destino solicitado [Emilio17Parz/Broche-Ciberpunk](https://github.com/Emilio17Parz/Broche-Ciberpunk). La carpeta docs incluye .nojekyll y el editor autónomo. El servidor ESP32 entrega el mismo HTML por Wi-Fi con la API local. Mantener la rama de trabajo separada hasta inspeccionar el historial remoto y acordar la publicación.
+Editor publicado: https://emilio17parz.github.io/Broche-Ciberpunk/ (Pages desde main /docs, comprobado idéntico a docs/index.html). Desde ahí se edita y exporta; el guardado en el broche se hace en http://192.168.4.1 conectado a su Wi-Fi.
+
+Destino solicitado [Emilio17Parz/Broche-Ciberpunk](https://github.com/Emilio17Parz/Broche-Ciberpunk). La carpeta docs incluye .nojekyll y el editor autónomo. El Pico entrega el mismo HTML (gzip) por Wi-Fi con la API local. Mantener la rama de trabajo separada hasta inspeccionar el historial remoto y acordar la publicación.
 
 El editor es estático. Solo con autorización explícita para crear y publicar el repositorio y previa revisión del historial. En Settings → Pages elige Deploy from a branch → main → /docs. No incluyas contraseñas ni credenciales de red. El sitio de Pages sirve para editar y exportar/importar archivos; el control real se efectúa en el panel local del ESP32. No intentes solicitudes directas desde HTTPS público hacia HTTP privado: los navegadores restringen estas conexiones (mixed content/local network access). La página local funciona sin internet; el C3 no necesita iniciar sesión en GitHub.
 
 Flujo de uso del regalo:
 1. Enciende el dispositivo.
-2. Conecta el teléfono a su Wi-Fi exclusivo.
-3. Abre la URL local.
+2. Para ver el nombre y la clave del Wi-Fi: mantén pulsado GP7 mientras conectas la alimentación; suéltalo para continuar.
+3. Conecta el teléfono a esa red (acepta «sin internet») y abre http://192.168.4.1.
 4. Elige animación, cambia texto, colores, brillo y velocidad.
-5. Guarda. La pantalla se actualiza y el C3 conserva la configuración.
+5. Guarda. La pantalla cambia al instante y la configuración sobrevive a reinicios.
 
-## 5. API y datos
-- GET /api/status: estado del enlace con el RP2040 por ACK/heartbeat, configuración, token efímero.
-- POST /api/config: JSON versión 1 + X-Clip-Token, mismo origen. Devuelve confirmación solo tras ACK y persistencia; 503 si no responde la pantalla.
-- Prefs NVS: contraseña de AP y configuración persistentes; recupera valores al reinicio.
-- UART: JSON delimitado por salto de línea con ID y ACK, máximo 768 bytes. Heartbeat cada tres segundos, prueba de ausencia a ocho segundos.
+- GET /api/status: token efímero de sesión, configuración guardada y heap del Pico. Solo responde a Host/Origin 192.168.4.1.
+- POST /api/config: JSON versión 1 + X-Clip-Token, mismo origen. Devuelve 200 solo tras aplicar la configuración y verificar su escritura en flash; 400/403/413/415 ante datos o accesos inválidos; 500 si falla la flash.
+- Persistencia en la flash del RP2040 (último sector, con suma de comprobación y relectura tras escribir): nombre y clave del AP y diseño. Un guardado idéntico no reescribe la flash.
+- UART interna RP2040 ↔ ESP32-C3 a 115200 con RTS/CTS (GP8/9/10/11), comandos ESP-AT. El Pico ejecuta `AT+SYSSTORE=0` antes de configurar el AP: la flash del C3 no se modifica. Si el C3 se reinicia o deja de responder 45 s, el Pico lo reconfigura.
 - El AP no se conecta a internet ni a un router doméstico. El token evita comandos triviales de páginas ajenas; no es autenticación de internet. El firmware no está diseñado para exposición pública ni para redirigir puertos.
 
 Ejemplo:

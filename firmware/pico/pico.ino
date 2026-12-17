@@ -1,38 +1,66 @@
 // T-PicoC3 RP2040. Earle Philhower Arduino-Pico core, Adafruit GFX/ST7789, ArduinoJson 7.
+// Core 0 draws the animation; core 1 runs Wi-Fi/HTTP through the C3's factory ESP-AT (net.h).
 #include <Arduino.h>
 #include <SPI.h>
+#include <EEPROM.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include "config.h"
+#include "net.h"
 #include <math.h>
 constexpr int LCD_CS=5,LCD_DC=1,LCD_RST=0,LCD_BL=4,LCD_PWR=22,BTN1=6,BTN2=7;
 constexpr int W=240,H=135;
 Adafruit_ST7789 lcd(&SPI,LCD_CS,LCD_DC,LCD_RST);
 GFXcanvas16 frame(W,H);
 ClipConfig active;
-String line;
-bool lineOverflow=false;
-uint32_t began=0,lastFrame=0,lastReady=0;
-bool paired=false,screenOn=true;
-void sendLine(JsonDocument &j){serializeJson(j,Serial2);Serial2.print('\n');}
-void ready(){JsonDocument j;j["type"]="ready";sendLine(j);}
-void ack(uint32_t id,bool ok){JsonDocument j;j["type"]="ack";j["id"]=id;j["ok"]=ok;sendLine(j);}
+uint32_t began=0,lastFrame=0;
+bool screenOn=true;
 void brightness(){analogWrite(LCD_BL,screenOn?map(active.eco?min(20,int(active.brightness)):int(active.brightness),0,100,0,255):0);}
-void handleLine(){
-  JsonDocument j;if(deserializeJson(j,line))return;
-  if(j["type"]=="ping"){ready();return;}
-  if(j["type"]=="heartbeat"){JsonDocument h;h["type"]="alive";sendLine(h);return;}
-  if(j["type"]!="config"||!j["id"].is<uint32_t>())return;
-  ClipConfig next;uint32_t id=j["id"].as<uint32_t>();
-  if(!parseConfig(j["config"].as<JsonVariantConst>(),next)){ack(id,false);return;}
-  active=next;paired=true;began=millis();brightness();ack(id,true);
+// Flash-backed settings (Philhower EEPROM emulation in the last flash sector).
+struct Stored{uint32_t magic;char ssid[24];char pass[16];char config[384];uint32_t sum;} st;
+constexpr uint32_t storedMagic=0x43433031;
+extern "C" uint8_t _EEPROM_start;
+uint32_t checksum(const void *s){uint32_t h=2166136261u;auto p=(const uint8_t*)s;for(size_t i=0;i<offsetof(Stored,sum);i++)h=(h^p[i])*16777619u;return h;}
+// Commit, then read the flash sector back to confirm the write.
+bool store(){st.sum=checksum(&st);EEPROM.put(0,st);return EEPROM.commit()&&memcmp(&_EEPROM_start,&st,sizeof st)==0;}
+bool saveConfig(const ClipConfig &c){
+  String s=configString(c);
+  if(!s.length()||s.length()>=sizeof st.config)return false;
+  if(s==st.config)return true; // identical save: no flash wear
+  Stored old=st;strcpy(st.config,s.c_str());
+  if(store())return true;
+  st=old;return false;
 }
-void pollSerial(){
-  while(Serial2.available()){
-    char c=Serial2.read();
-    if(c=='\n'){if(!lineOverflow&&line.length())handleLine();line="";lineOverflow=false;}
-    else if(c!='\r'&&!lineOverflow){if(line.length()>=ClipBoard::maxPacket){line="";lineOverflow=true;}else line+=c;}
+void loadStored(){
+  EEPROM.begin(sizeof(Stored));EEPROM.get(0,st);
+  bool ok=st.magic==storedMagic&&st.sum==checksum(&st)&&strnlen(st.pass,sizeof st.pass)>=8&&strnlen(st.ssid,sizeof st.ssid)<sizeof st.ssid&&strnlen(st.config,sizeof st.config)<sizeof st.config;
+  JsonDocument d;
+  if(ok&&!deserializeJson(d,st.config)&&parseConfig(d.as<JsonVariantConst>(),active))return;
+  // First boot or corrupt sector: new random AP name/password, default design.
+  const char *hex="0123456789abcdef";
+  String id="CyberClip-",pw;
+  for(int i=0;i<4;i++)id+=hex[rp2040.hwrand32()&15];
+  for(int i=0;i<12;i++)pw+=hex[rp2040.hwrand32()&15];
+  memset(&st,0,sizeof st);st.magic=storedMagic;
+  strcpy(st.ssid,id.c_str());strcpy(st.pass,pw.c_str());
+  active=ClipConfig();strcpy(st.config,configString(active).c_str());
+  if(!store())Serial.println("flash store failed");
+}
+void applyPending(){
+  if(Net::pendingState!=1)return;
+  mutex_enter_blocking(&clipLock);ClipConfig c=Net::pendingCfg;mutex_exit(&clipLock);
+  bool ok=saveConfig(c);
+  if(ok){
+    active=c;began=millis();brightness();
+    mutex_enter_blocking(&clipLock);Net::savedJson=st.config;mutex_exit(&clipLock);
   }
+  Net::pendingState=ok?2:3;
+}
+void showWifi(){
+  lcd.fillScreen(0);lcd.setTextSize(2);lcd.setTextColor(0xffff,0);
+  lcd.setCursor(4,6);lcd.print("Wi-Fi:");lcd.setCursor(4,28);lcd.print(st.ssid);
+  lcd.setCursor(4,56);lcd.print("Clave:");lcd.setCursor(4,78);lcd.print(st.pass);
+  lcd.setCursor(4,110);lcd.print("192.168.4.1");
 }
 void star(int x,int y,int r,uint16_t fg){frame.fillRect(x-1,y-r,3,r*2+1,fg);frame.fillRect(x-r,y-1,r*2+1,3,fg);}
 void heart(int x,int y,int s,uint16_t fg){frame.fillCircle(x-s/2,y-s/2,s/2,fg);frame.fillCircle(x+s/2,y-s/2,s/2,fg);frame.fillTriangle(x-s,y,x+s,y,x,y+s*2,fg);}
@@ -92,22 +120,29 @@ void setup(){
   pinMode(BTN1,INPUT_PULLUP);pinMode(BTN2,INPUT_PULLUP);
   SPI.setRX(NOPIN); // GP4 is backlight, never SPI MISO.
   SPI.setSCK(2);SPI.setTX(3);SPI.begin();
-  lcd.init(135,240);lcd.setRotation(1);lcd.fillScreen(ST77XX_BLACK);brightness();
+  lcd.init(135,240);lcd.setRotation(1);lcd.fillScreen(ST77XX_BLACK);
   Serial.begin(115200);
+  loadStored();brightness();
   if(!frame.getBuffer()){lcd.fillScreen(0xf800);return;}
   if(!digitalRead(BTN1)){
     testPanel();
     while(!digitalRead(BTN1))delay(10);
     delay(50);
   }
-  // UART1 / Serial2, on-board connection to ESP32-C3. No external wires.
-  Serial2.setTX(ClipBoard::picoTx);Serial2.setRX(ClipBoard::picoRx);Serial2.setFIFOSize(1024);Serial2.begin(ClipBoard::baud);
-  line.reserve(ClipBoard::maxPacket);began=millis();ready();
+  // Hold GP7 at power-up to read the Wi-Fi name and password on screen.
+  if(!digitalRead(BTN2)){
+    showWifi();
+    while(!digitalRead(BTN2))delay(10);
+    delay(50);
+  }
+  Net::ssid=st.ssid;Net::pass=st.pass;Net::savedJson=st.config;
+  began=millis();Net::bootDone=true;
 }
+void setup1(){while(!Net::bootDone)delay(5);Net::setup();}
+void loop1(){Net::loop();}
 void loop(){
   if(!frame.getBuffer()){delay(100);return;}
-  pollSerial();uint32_t now=millis();
-  if(!paired&&now-lastReady>1500){lastReady=now;ready();}
+  applyPending();uint32_t now=millis();
   static bool last1=true,last2=true;static uint32_t b1=0,b2=0;
   bool p1=digitalRead(BTN1),p2=digitalRead(BTN2);
   if(last1&&!p1&&now-b1>250){b1=now;screenOn=!screenOn;brightness();}
@@ -123,5 +158,5 @@ void loop(){
   last1=p1;last2=p2;
   if(screenOn&&now-lastFrame>=(active.eco?150:66)){lastFrame=now;uint32_t start=micros();render();
     static uint32_t report=0;
-    if(Serial && now-report>=5000){report=now;Serial.printf("frame_us=%lu heap=%lu\n",(unsigned long)(micros()-start),(unsigned long)rp2040.getFreeHeap());}}
+    if(Serial && now-report>=5000){report=now;Serial.printf("frame_us=%lu heap=%lu wifi=%d scene=%s\n",(unsigned long)(micros()-start),(unsigned long)rp2040.getFreeHeap(),int(Net::up),active.scene.c_str());}}
 }

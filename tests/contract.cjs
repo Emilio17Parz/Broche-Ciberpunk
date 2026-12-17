@@ -1,9 +1,11 @@
 ﻿const fs=require('node:fs'),assert=require('node:assert/strict');
 const read=p=>fs.readFileSync(p,'utf8').replaceAll('\r\n','\n');
 const web=read('docs/index.html'),pico=read('firmware/pico/pico.ino'),c3=read('firmware/esp32/esp32.ino');
-const config=read('firmware/common/config.h');
+const config=read('firmware/common/config.h'),net=read('firmware/pico/net.h');
 for(const chip of ['pico','esp32'])assert.equal(config,read('firmware/'+chip+'/config.h'));
 assert.equal(web,read('CyberClip-Studio-editor.html'));
+const gz=read('firmware/pico/web_page.h').match(/WEB_PAGE_GZ\[\] = \{([\d,]+)\}/)[1].split(',').map(Number);
+assert.equal(require('node:zlib').gunzipSync(Buffer.from(gz)).toString('utf8'),web);
 assert.equal(web,read('firmware/esp32/web_page.h').split('R"CYBERCLIP(')[1].split(')CYBERCLIP"')[0]);
 const scenes=[...web.matchAll(/^\{id:'(\w+)'/gm)].map(m=>m[1]);
 assert.equal(new Set(scenes).size,14);
@@ -24,7 +26,14 @@ for(const scene of scenes){
 assert.ok(max<=768);
 assert.match(config,/baud=38400/);
 assert.match(config,/picoTx=8,picoRx=9,c3Tx=7,c3Rx=6/);
-assert.match(pico,/Serial2.begin\(ClipBoard::baud\)/);
+// Pico drives the C3 factory ESP-AT firmware (LilyGO esp_at_port.py wiring); the C3 flash is not written.
+assert.match(net,/at.setTX\(8\);at.setRX\(9\);at.setCTS\(10\);at.setRTS\(11\)/);
+assert.match(net,/at.begin\(115200\)/);
+assert.ok(net.indexOf('AT+SYSSTORE=0')<net.indexOf('AT+CWMODE=2'));
+assert.match(net,/header\(head,"x-clip-token"\)!=token/);
+assert.ok(net.indexOf('pendingState=1')<net.indexOf('json(l,200,R"({"ok":true})")'));
+assert.match(pico,/memcmp\(&_EEPROM_start,&st,sizeof st\)/);
+assert.match(pico,/void setup1\(\)\{while\(!Net::bootDone\)/);
 assert.match(c3,/picoUart.begin\(ClipBoard::baud,SERIAL_8N1,ClipBoard::c3Rx,ClipBoard::c3Tx\)/);
 assert.match(c3,/id->valuedouble==waitingID/);
 assert.ok(c3.indexOf('if(!sendConfig(desired))')<c3.indexOf('prefs.putString("config"'));

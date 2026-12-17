@@ -63,3 +63,28 @@ scripts/package-c3.ps1 generó el candidato local en build/candidate-c3. App de 
 Windows sigue enumerando COM10 con usbser.inf. Esptool 5.3.1 devolvió error Win32 31 al configurar el puerto y 4.5.1 tampoco consiguió abrirlo. No hay respaldo ni escritura. scripts/backup-c3.ps1 busca un único puerto serie 303A:1001, requiere identificación ESP32-C3 y 4 MB, consulta seguridad, lee la memoria y verifica el archivo. Solo se comprobó la ruta de fallo al abrir el puerto. El proceso puede reiniciar el dispositivo. No compartir build/private-backups.
 
 Arduino CLI no pudo descargar los índices. Git y gh tampoco alcanzaron GitHub. El script local de Pico y la nueva tarea de CI fijan Philhower 6.5.0, ArduinoJson 7.4.3, BusIO 1.17.4, GFX 1.12.6 y ST7735/ST7789 1.11.0 como versiones candidatas. El workflow de firmware intenta compilar ambos chips de forma independiente sin cargar la placa. Pendiente de ejecución. Pasaron de nuevo node tests/contract.cjs y las 14 escenas a 320, 360, 390, 768 y 1280 px en Chrome con API simulada.
+
+## Quinta sesión · pruebas físicas en la PC del usuario (Claude)
+
+Todo lo siguiente se midió en la placa real, alimentada solo por USB y fuera del cuerpo.
+
+**Publicación.** El remoto estaba vacío y privado. Se publicaron sin forzar `main` y `cyberclip/auditoria` (4fa6486). Con autorización del usuario el repositorio pasó a público y Pages se activó desde main /docs: https://emilio17parz.github.io/Broche-Ciberpunk/ responde 200 y es idéntico byte a byte a docs/index.html. El editor solo llama a la API cuando se sirve desde 192.168.4.1. El workflow Firmware (ejecución manual 50122683688) compiló ambos sketches en GitHub.
+
+**ESP32-C3 por USB: bloqueado por el enlace físico.** 303A:1001, número de serie con MAC Espressif 7C:DF:A1:B4:98:04. CreateFile abre COM10, pero SetCommState y EscapeCommFunction fallan con Win32 31. OpenOCD por la interfaz JTAG (WinUSB) recibe LIBUSB_ERROR_PIPE al pedir descriptores. Se probó con reconexión limpia, con el procedimiento oficial IO9→GND de LilyGO («Method 2», hecho por el usuario) y en otro puerto del PC, donde Windows informó «Error de solicitud de descriptor de dispositivo». Se concluye que el enlace USB del lado C3 es eléctricamente marginal, con el cable actual o en la placa. No se leyó ni se escribió su flash. Pendiente: probar otro cable USB-C de datos.
+
+**El C3 sí funciona por la UART interna.** Con `firmware/at-bridge` en el Pico (TX8 RX9 CTS10 RTS11 a 115200, según el ejemplo oficial esp_at_port.py) respondió `AT+GMR`: AT 2.3.0.0, SDK v4.3.1, Bin 2.3.0(MINI-1), `+UART_CUR:115201,8,1,0,1`, `+SYSRAM:186292,182320`. `AT+CWLAP` (modo 3, sin persistir) vio 7 redes, la de casa a −61 dBm. `+RFPOWER:78`. Decisión: no reflashear el C3, porque sin un USB fiable no habría forma de recuperarlo, y usar su ESP-AT desde el Pico.
+
+**RP2040.** Detectado como RP2040 B2 con flash de 4096 KB. Antes de cargar se respaldó la flash completa con picotool, tras instalar WinUSB en «RP2 Boot (Interface 1)» con Zadig 2.9 de firma válida (Akeo). Dos lecturas de 4 MiB dieron el mismo SHA-256 3bdcdce6e8ea49ae13e03e78d32e8774e26d65c9f3afd91d94c066dd1ee5d54b, y `picotool verify` contra la flash dio OK. El respaldo está en build/private-backups, fuera de Git. Core Philhower 6.5.0 con las bibliotecas fijadas: el primer UF2 ocupaba 86 380 bytes; el final, con Wi-Fi, 109 556 bytes y 10 964 bytes de RAM global.
+
+**Pantalla y botones**, confirmados visualmente por el usuario: Gothic Pop correcto, sin recortes ni basura en los bordes, y orientación horizontal correcta. GP6 apaga y enciende la retroiluminación; mantener GP7 cambia de escena. Cada cuadro tarda unos 25,5 ms en dibujarse (periodo de 66 ms, unos 15 fps) y el heap libre se mantiene estable en 180 844 bytes.
+
+**Wi-Fi y API, pruebas reales desde el PC unido al AP** (script local; el Wi-Fi de casa se restauró después):
+- Asociación WPA2 y DHCP: 192.168.4.2.
+- `GET /`: 200 con gzip; la página descomprimida es idéntica a docs/index.html; 0,91 s.
+- `GET /api/status`: 200 con token de 32 caracteres; 0,095 s. Con un Origin ajeno: 403.
+- `POST /api/config`: token incorrecto → 403; Content-Type text/plain → 415; escena inválida → 400; configuración válida → 200 en 0,149 s, y `/api/status` refleja después la configuración guardada.
+- **Celular del usuario:** pantalla de credenciales con GP7 al encender, conexión a la red, carga de la página, guardado y cambio visible en el broche. Todo correcto.
+
+**Persistencia:** la configuración guardada por Wi-Fi se mantuvo tras recargar el firmware y en **10 de 10 reinicios** (BOOTSEL seguido de reboot, con USB conectado). En cada arranque el Pico reinicia el C3 con `AT+RST` y el Wi-Fi quedó activo (wifi=1). No se probó un corte de alimentación en frío distinto de la desconexión del usuario.
+
+**Pendiente:** consumo y temperatura (no hay medidor), batería, carcasa, otro cable para el USB del C3, y repetir node tests/browser.cjs tras futuros cambios del editor (esta sesión no lo modificó; pasó a 320, 360, 390, 768 y 1280 px sin el modo aislado). No se recomienda el uso corporal hasta verificar la seguridad.
